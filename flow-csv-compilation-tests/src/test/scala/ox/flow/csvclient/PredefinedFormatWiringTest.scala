@@ -6,37 +6,16 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import ox.flow.Flow
 import ox.flow.csv.CsvRecord.HeaderRecord
-import ox.flow.csv.format.{Format, PrinterFormat}
+import ox.flow.csv.format.{Format, ParserFormat, PrinterFormat}
 
 import scala.compiletime.testing.typeCheckErrors
 
-/** What each predefined format demands of `T`, asserted at compiletime.
-  *
-  * A format's settings decide which typeclass every field must provide, so the same case class is accepted by one dialect and rejected by
-  * another:
-  *   - no null string: every field encodes through a plain `CsvEncoder`, which has no `Option` instance, so an `Option` field is rejected
-  *   - ragged rows allowed: every field but the first needs a `MissingDataFallback`, `String` included - a missing cell is not an empty one,
-  *     so it has no automatic instance either
-  *   - `DisallowRaggedRows`: no `MissingDataFallback` is consulted, so a plain type is accepted without one
-  *   - a null string: cells can arrive null, so every field needs a `NullFallback` and a `CsvEncoderWithNull`
-  *
-  * Grouped by format, with `compile` / `not compile` as a name prefix: the two halves of one dialect's contract read together. Each case is
-  * written out per format rather than looped over, which the assertions require anyway - `assertCompiles` and `typeCheckErrors` are macros
-  * and take a literal, and an `inline match` over a varargs `Seq` does not destructure, so a recursive helper over several snippets
-  * silently checks none of them.
-  *
-  * A `compile` case calls the constructor outright: the test only compiles if the instances resolve. A `not compile` case asserts the
-  * compiler's message, not merely that some error occurred - a rejection for the wrong reason is a passing test that proves nothing.
-  *
-  * The primitive fallbacks are imported per test rather than for the file: in scope everywhere, they supply the very instance the rejection
-  * cases assert is absent, so nothing would be rejected.
-  */
 class PredefinedFormatWiringTest extends AnyWordSpec with Matchers:
   import PredefinedFormatWiringTest.*
   
   private def compiles(expr: => Any): Assertion = succeed
 
-  inline private def compileErrorIncludes(inline code: String, shouldInclude: String): Unit =
+  inline private def compileErrorIncludes(inline code: String, shouldInclude: String) =
     val errs = typeCheckErrors(code)
     errs should not be empty
     atLeast(1, errs.map(_.toString)) should include(shouldInclude)
