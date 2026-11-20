@@ -38,13 +38,15 @@ extension [T](f: T) def print(fmt: PrinterFormat[T]): Flow[String] = fmt.writeDa
   * Decoding happens per row as the returned flow is run, so both exceptions are raised from the run rather than from this call, and are
   * handled with the flow's error handling or around it.
   *
-  * @throws ox.flow.csv.codec.CsvException.FieldDecodeException
+  * @throws CsvException.FormatViolationException.FieldDecodeException
   *   if a [[ox.flow.csv.codec.CsvDecoder]] rejects a cell. It carries the column and the value, with the decoder's own exception as the
   *   cause.
-  * @throws ox.flow.csv.codec.CsvException.FormatViolationException
+ *
+  * @throws CsvException.FormatViolationException
   *   if a row does not fit the format: a missing column where ragged rows are disallowed, a `null` cell where the format defines no null
   *   string, or more cells than the target type has fields.
-  * @throws ox.flow.csv.codec.CsvException.MalformedCsvException
+ *
+  * @throws CsvException.MalformedCsvException
   *   if the text is not well-formed CSV, so that no row can be read from it - an unterminated quote, say.
   * @throws java.io.IOException
   *   if reading the text fails. It propagates as the reader threw it, rather than wrapped: `IOException` already says what went wrong. A
