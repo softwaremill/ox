@@ -44,8 +44,7 @@ private[ox] object macros:
         buffer(i) = constValue[h].asInstanceOf[String]
         parseRec[t](i + 1, buffer)
 
-  inline def fieldLabels[T: ProductOf]: Array[String] =
-    val mir = summon[ProductOf[T]]
+  inline def fieldLabels[T](using mir: ProductOf[T]): Array[String] =
     type MirroredLabels = mir.MirroredElemLabels
     val size = constValue[Tuple.Size[MirroredLabels]]
 
