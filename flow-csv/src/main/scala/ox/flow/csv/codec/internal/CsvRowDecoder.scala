@@ -3,7 +3,7 @@ package ox.flow.csv.codec.internal
 
 import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.CsvException.FormatViolationException.FieldDecodeException
-import ox.flow.csv.codec.{CsvDecoder, MissingDataFallback, NullFallback}
+import ox.flow.csv.codec.{CsvDecoder, MissingDataFallback, NullFallback, SurplusDataHandler}
 import ox.flow.csv.format.ParserFormat
 
 import scala.annotation.publicInBinary
@@ -35,10 +35,11 @@ private[csv] trait CsvRowDecoder[+T]:
 private[csv] object CsvRowDecoder:
   /** Per-field decoders, already specialised to what the format can produce. */
   private[csv] final class Impl[T](
-      decoders: IArray[CsvDecoder[Any]],
-      missing: IArray[MissingDataFallback[Any] | Null],
-      nulls: IArray[NullFallback[Any] | Null],
-      mir: ProductOf[T]
+                                    decoders: IArray[CsvDecoder[Any]],
+                                    missing: IArray[MissingDataFallback[Any] | Null],
+                                    nulls: IArray[NullFallback[Any] | Null],
+                                    surplus: SurplusDataHandler[T],
+                                    mir: ProductOf[T]
   ) extends CsvRowDecoder[T]:
     private[csv] val size = decoders.length
 
@@ -63,12 +64,20 @@ private[csv] object CsvRowDecoder:
               catch case NonFatal(e) => throw FieldDecodeException(i, cell.nn, e)
         i += 1
       end while
-      if row.length > size then throw FormatViolationException.TooManyColumns(size, row.length)
-      mir.fromProduct(Tuple.fromArray(result))
+      val decoded = mir.fromProduct(Tuple.fromArray(result))
+      if row.length <= size then decoded
+      else
+        // what becomes of the extra cells is the handler's business - dropped unless an instance says otherwise
+        surplus.withSurplus(decoded, row.drop(size))
     end decodeRow
   end Impl
 
   /** Builds a row decoder for `T`.
+    *
+    * A row wider than `T` is always resolved by a [[SurplusDataHandler]], which drops the extra cells unless an instance says otherwise.
+    *
+    * The first field is never missing. A record always has at least one cell: an empty line either does not reach us at all (the format
+    * ignores empty lines) or arrives as a single empty cell, so only the fields after it can be absent.
     *
     * @param formatHasNullString
     *   whether the format defines a null string. Only then can a cell arrive as `null`, so only then is a [[NullFallback]] required per
@@ -76,17 +85,17 @@ private[csv] object CsvRowDecoder:
     * @param allowRaggedRows
     *   whether rows shorter than the field count are tolerated. When true a [[MissingDataFallback]] is required for every field but the
     *   first; when false a short row fails at runtime.
-    *
-    * The first field is never missing. A record always has at least one cell: an empty line either does not reach us at all (the format
-    * ignores empty lines) or arrives as a single empty cell, so only the fields after it can be absent.
     */
-  inline def apply[T](inline formatHasNullString: Boolean, inline allowRaggedRows: Boolean)(using mir: ProductOf[T]): CsvRowDecoder[T] =
+  inline def apply[T](inline formatHasNullString: Boolean, inline allowRaggedRows: Boolean)(using
+      mir: ProductOf[T]
+  ): CsvRowDecoder[T] =
     type Fields = mir.MirroredElemTypes
     val missing: IArray[MissingDataFallback[Any] | Null] =
       inline if allowRaggedRows then summonMissingForTail[Fields] else noMissing[Fields]
     val nulls: IArray[NullFallback[Any] | Null] =
       inline if formatHasNullString then summonNulls[Fields] else noNulls[Fields]
-    new Impl[T](summonDecoders[Fields], missing, nulls, mir)
+    val surplus: SurplusDataHandler[T] = summonInline[SurplusDataHandler[T]]
+    new Impl[T](summonDecoders[Fields], missing, nulls, surplus, mir)
   end apply
 
   /** Each typeclass is widened by subtyping while the field type is still known, so the tables need no cast. */

@@ -5,6 +5,7 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.default.missingDataFallback.given
 import ox.flow.csv.format.Format
+import ox.flow.csv.*
 
 class CsvTest extends AnyFlatSpec with Matchers:
 
@@ -13,19 +14,19 @@ class CsvTest extends AnyFlatSpec with Matchers:
   case class ThreeCols(a: String, b: String, c: String)
 
   "parse" should "parse with Default format" in:
-    val result = text("a,b,c\nd,e,f").parse(Format.Default[ThreeCols])
-    result should not be null
+    val result = text("a,b,c\nd,e,f").parseCsv(Format.Default[ThreeCols])
+    result.dropHeader.runToList() shouldBe List(ThreeCols("a", "b", "c"), ThreeCols("d", "e", "f"))
 
   it should "parse with Rfc4180 format" in:
-    val result = text("a,b,c\nd,e,f").parse(Format.Rfc4180[ThreeCols])
-    result should not be null
+    val result = text("a,b,c\nd,e,f").parseCsv(Format.Rfc4180[ThreeCols])
+    result.dropHeader.runToList() shouldBe List(ThreeCols("a", "b", "c"), ThreeCols("d", "e", "f"))
 
   it should "parse with Excel format" in:
-    val result = text("a,b,c\nd,e,f").parse(Format.Excel[ThreeCols])
-    result should not be null
+    val result = text("a,b,c\nd,e,f").parseCsv(Format.Excel[ThreeCols])
+    result.dropHeader.runToList() shouldBe List(ThreeCols("a", "b", "c"), ThreeCols("d", "e", "f"))
 
   it should "produce an empty flow for empty input" in:
-    val result = text("").parse(Format.Default[ThreeCols])
-    result should not be null
+    val result = text("").parseCsv(Format.Default[ThreeCols])
+    result.dropHeader.runToList() shouldBe Nil
 
 end CsvTest

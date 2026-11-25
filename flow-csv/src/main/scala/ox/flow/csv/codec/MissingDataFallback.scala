@@ -4,7 +4,7 @@ package ox.flow.csv.codec
   * absent on the format.
   *
   * An instance for Option is always in scope (companion object). Primitive defaults (0, "", false, etc.) require
-  * `import ox.flow.csv.codec.defaults.missingData.given`.
+  * `import ox.flow.csv.codec.default.missingDataFallback.given`.
   *
   * @see
   *   [[NullFallback]]
@@ -14,7 +14,7 @@ package ox.flow.csv.codec
 @scala.annotation.implicitNotFound(
   """No MissingDataFallback instance for ${T}. Ragged rows require each field type to handle missing columns. Options:
   1. Change field type to Option[${T}] (instance provided automatically)
-  2. Import primitive defaults: import ox.flow.csv.codec.defaults.missingData.given
+  2. Import primitive defaults: import ox.flow.csv.codec.default.missingDataFallback.given
   3. Provide your own: given MissingDataFallback[${T}]"""
 )
 trait MissingDataFallback[+T]:

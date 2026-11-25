@@ -5,6 +5,7 @@ import ox.flow.csv.codec.default.missingDataFallback.given
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.csv.format.Format
+import ox.flow.csv.*
 
 class RoundTripTest extends AnyFlatSpec with Matchers:
 
@@ -26,8 +27,22 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
 
   "a header format" should "round-trip data rows" in:
     val fmt = Format.Rfc4180[Row]
-    val text = fmt.writeData(Flow.fromValues(Row("a", "b"), Row("c", "d"))).runToList().mkString
-    info(s"written: ${text.replace("\r", "\\r").replace("\n", "\\n")}")
-    val back = fmt.parseData(Flow.fromValues(text)).runToList()
+    val rows = Flow.fromValues(Row("a", "b"), Row("c", "d"))
+    val text = fmt.writeData(Flow.fromValues((NoHeader, rows))).runToList().mkString
+    info(s"""written: ${text.replace("\r", "\\r").replace("\n", "\\n")}""")
+    val back = fmt.parseData(Flow.fromValues(text)).dropHeader.runToList()
     info(s"parsed: $back")
+    back shouldBe List(Row("a", "b"), Row("c", "d"))
+  it should "build a headed stream from a flow of rows" in:
+    val fmt = Format.Rfc4180[Row]
+    val csv = Flow.fromValues(Row("a", "b"), Row("c", "d")).prependHeader(Header("x", "y"))
+    val text = fmt.writeData(csv).runToList().mkString
+    info(s"written: ${text.replace("\r", "\\r").replace("\n", "\\n")}")
+    text should startWith("x,y")
+
+  it should "build a headerless stream from a flow of rows" in:
+    val fmt = Format.Rfc4180[Row]
+    val text = fmt.writeData(Flow.fromValues((NoHeader, Flow.fromValues(Row("a", "b"))))).runToList().mkString
+    text should startWith("a,b")
+
 end RoundTripTest

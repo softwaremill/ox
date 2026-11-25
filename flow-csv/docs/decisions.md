@@ -29,11 +29,28 @@
 
 **Rationale:** Apache Commons CSV preserves all three states: iterator stops for missing columns, returns `null` for null-marked values, returns `""` for empty cells. Collapsing any two loses information.
 
-## DisallowRaggedRows: opt-in strictness
+## DisallowRaggedRows: per dialect, from what its exporter can write
 
-**Decision:** Ragged row tolerance is the default — rows with fewer columns than the target type use `MissingDataFallback.default` for missing trailing fields. The `DisallowRaggedRows` type-level format setting opts into strict mode: short rows fail at runtime.
+**Decision:** `DisallowRaggedRows` is a type-level format setting. Without it a row with fewer columns than the target type fills the missing trailing fields from `MissingDataFallback`, which every such field must therefore provide; with it none is summoned and a short row fails at runtime instead.
 
-**Rationale:** No tool conforming to any predefined format produces ragged rows in normal operation (Excel pads, DB exports always emit all columns, RFC 4180 SHOULD have uniform count). However, real-world data is messy — lenient by default, strict by opt-in. `Rfc4180Strict` and `ExcelStrict` include `DisallowRaggedRows`.
+A custom format built through the builder is tolerant unless the setting is added. A predefined format carries whatever matches its dialect, which for most of them is `DisallowRaggedRows` — the table below is the evidence per dialect, and it is a property of each, not a default with exceptions.
+
+**Rationale:** What decides the default is whether the dialect's own exporter, with default settings, can emit a short row - not what its importer tolerates, which is a separate and usually laxer question. Checked per format against vendor documentation:
+
+| Dialect | Producer emits short rows? | Setting |
+|---|---|---|
+| Excel | **Yes, documented.** Excel writes text files in 16-row blocks and, where every cell of the last column in a block is empty, saves it "as if the column does not exist" ([MS KB 77295](https://mskb.pkisolutions.com/kb/77295)) — so one file can be ragged block by block | lenient |
+| RFC 4180 / Default | Uniform field count is a SHOULD, and the ABNF imposes no cardinality constraint, so a ragged file is non-conforming but still parses | lenient |
+| TDF | No owning tool — a generic tab-delimited convention, so there is no vendor contract to follow | lenient |
+| Informix UNLOAD / CSV UNLOAD | No. A NULL is written as two delimiters with nothing between them, so every column keeps its slot; `LOAD FROM` in turn requires "the same number of fields" per line | `DisallowRaggedRows` |
+| MySQL | No. The [write-side defaults](https://dev.mysql.com/doc/refman/8.4/en/load-data.html) put separators *between* fields, end each line with a newline, and write a NULL as `\N`, so every column keeps its slot. There is no explicit per-row column-count guarantee, so the last step is inference | `DisallowRaggedRows` |
+| PostgreSQL CSV / text | No. `COPY` writes every column and rejects a short row on import | `DisallowRaggedRows` |
+| MongoDB CSV / TSV | No — `mongoexport` writes exactly the requested field count, an absent field as empty | `DisallowRaggedRows` |
+| Oracle | No. A NULL is written as the null string rather than omitted, so every column keeps its slot — SQL\*Plus `SET MARKUP CSV` output is rectangular in Oracle's [own examples](https://docs.oracle.com/en/database/oracle/oracle-database/21/sqpug/SET-system-variable-summary.html) (`800,,20`), shown by example rather than asserted in prose | `DisallowRaggedRows` |
+
+Real-world data is messy regardless, so a format whose producer is rectangular still parses a short row and fails at decode: it reaches `MissingColumn` at runtime, which says what was wrong.
+
+The four lenient dialects each have a `*Strict` counterpart — `Rfc4180Strict`, `DefaultStrict`, `ExcelStrict`, `TdfStrict` — that adds `DisallowRaggedRows` on top. These are not claims about the dialect: they are for callers who know their own input is rectangular and would rather a short row fail than be filled.
 
 ## Edge case: empty lines, ragged rows, and NullString overlap
 

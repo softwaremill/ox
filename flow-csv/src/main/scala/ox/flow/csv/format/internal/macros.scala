@@ -10,9 +10,103 @@ private[ox] object macros:
 
   transparent inline def isSubtypeOf[Sub, Super]: Boolean = ${ isSubtypeOfImpl[Sub, Super] }
 
+  /** Whether `T` is exactly `Nothing`.
+    *
+    * Distinct from `isSubtypeOf[T, Nothing]` only in intent, but worth its own name: `Nothing` sits below every type, so a type parameter
+    * that reduced to it answers every subtype question affirmatively and would be classified by whichever test ran first.
+    */
+  transparent inline def isNothing[T]: Boolean = ${ isNothingImpl[T] }
+
+  def isNothingImpl[T: Type](using Quotes): Expr[Boolean] =
+    import quotes.reflect.TypeRepr
+    Expr(TypeRepr.of[T] =:= TypeRepr.of[Nothing])
+
   def isSubtypeOfImpl[Sub: Type, Super: Type](using Quotes): Expr[Boolean] =
     import quotes.reflect.TypeRepr
     if TypeRepr.of[Sub] <:< TypeRepr.of[Super] then Expr(true) else Expr(false)
+
+  private def headerRecordType(using Quotes): quotes.reflect.TypeRepr =
+    import quotes.reflect.*
+    TypeRepr.of[ox.flow.csv.Header]
+
+  /** `HeaderMode[T, Out]` for one of the three shapes: `Header`, `T`, or their union. */
+  private def headerModeType[T: Type](using Quotes)(out: quotes.reflect.TypeRepr): quotes.reflect.TypeRepr =
+    import quotes.reflect.*
+    TypeRepr.of[ox.flow.csv.format.HeaderMode].appliedTo(List(TypeRepr.of[T], out))
+
+  transparent inline def headerModeIsForcedHeader[S, T]: Boolean = ${ headerModeIsForcedHeaderImpl[S, T] }
+
+  /** Whether `S`'s header mode always yields a header - the forced-header shape. */
+  def headerModeIsForcedHeaderImpl[S: Type, T: Type](using Quotes): Expr[Boolean] =
+    Expr(headerModeTypeOf[S, T] <:< headerModeType[T](headerRecordType))
+
+  transparent inline def headerModeIsForcedData[S, T]: Boolean = ${ headerModeIsForcedDataImpl[S, T] }
+
+  /** Whether `S`'s header mode always yields a row - the no-header shape. */
+  def headerModeIsForcedDataImpl[S: Type, T: Type](using Quotes): Expr[Boolean] =
+    import quotes.reflect.*
+    Expr(headerModeTypeOf[S, T] <:< headerModeType[T](TypeRepr.of[T]))
+
+  transparent inline def headerModeIsOptionalHeader[S, T]: Boolean = ${ headerModeIsOptionalHeaderImpl[S, T] }
+
+  /** Whether `S`'s header mode yields either - the optional-header shape. */
+  def headerModeIsOptionalHeaderImpl[S: Type, T: Type](using Quotes): Expr[Boolean] =
+    import quotes.reflect.*
+    Expr(headerModeTypeOf[S, T] <:< headerModeType[T](OrType(headerRecordType, TypeRepr.of[T])))
+
+  /** Summons the header mode `S` names, as a `HeaderMode[T, Out]`.
+    *
+    * The instance is searched for at `H[T]`, the type `S` actually carries, so a mode of one's own is the one that runs; it is handed back
+    * widened to `HeaderMode[T, Out]`, which is all the format needs. `Out` is passed in rather than read off `H[T]` so that the call site
+    * states the shape it is building, and a mismatch is a type error here instead of a wrong shape later.
+    */
+  transparent inline def summonHeaderMode[S, T, Out <: T | ox.flow.csv.Header]
+      : ox.flow.csv.format.HeaderMode[T, Out] =
+    ${ summonHeaderModeImpl[S, T, Out] }
+
+  def summonHeaderModeImpl[S: Type, T: Type, Out <: T | ox.flow.csv.Header: Type](using
+      Quotes
+  ): Expr[ox.flow.csv.format.HeaderMode[T, Out]] =
+    import quotes.reflect.*
+    val modeType = headerModeTypeOf[S, T]
+    Implicits.search(modeType) match
+      case s: ImplicitSearchSuccess =>
+        s.tree.asExprOf[ox.flow.csv.format.HeaderMode[T, Out]]
+      case f: ImplicitSearchFailure =>
+        report.errorAndAbort(
+          s"No given instance of the header mode ${modeType.show} the settings name.\n\n" + f.explanation
+        )
+    end match
+  end summonHeaderModeImpl
+
+  /** `H[T]` for the one `HeaderModeSetting[H]` among `S`'s parts.
+    *
+    * Exactly one, or it is an error: every format reads a first record somehow, so a mode is always set - the seeds all carry one - and two
+    * would be a contradiction, since `ForceHeader` and `ForceData` cannot both hold. The builder is what keeps `S` to a single mode, by
+    * replacing rather than accumulating.
+    */
+  private def headerModeTypeOf[S: Type, T: Type](using Quotes): quotes.reflect.TypeRepr =
+    import quotes.reflect.*
+
+    def intersectionToList(repr: TypeRepr): List[TypeRepr] = repr.dealias match
+      case AndType(l, r) => intersectionToList(l) ++ intersectionToList(r)
+      case other         => List(other)
+
+    intersectionToList(TypeRepr.of[S])
+      .collect:
+        case AppliedType(tycon, List(h)) if tycon =:= TypeRepr.of[ox.flow.csv.format.HeaderModeSetting] =>
+          h.appliedTo(TypeRepr.of[T])
+      match
+        case mode :: Nil => mode
+        case Nil         =>
+          report.errorAndAbort(
+            s"The settings carry no header mode. Set one with `.withHeaderMode`, or start from a seed in `Format.Builder`."
+          )
+        case several =>
+          report.errorAndAbort(
+            s"The settings carry more than one header mode: ${several.map(_.show).mkString(", ")}. A format has exactly one."
+          )
+  end headerModeTypeOf
 
   /** Summons a `CsvEncoder[H]`, reporting a failed search for an `Option` field with a note appended.
     *

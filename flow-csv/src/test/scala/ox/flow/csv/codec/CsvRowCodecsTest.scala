@@ -2,6 +2,7 @@ package ox.flow.csv.codec
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
 
 import scala.compiletime.testing.typeCheckErrors
@@ -16,16 +17,16 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
 
   "decoder without nullString, without ragged" should "decode a full row" in:
     val d = CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = false)
-    d.decodeRow(Array("x", "7")) shouldBe Plain("x", 7)
+    d.decodeRow(IArray("x", "7")) shouldBe Plain("x", 7)
 
   it should "fail on a short row" in:
     val d = CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = false)
-    a[CsvRowDecoder.CsvDecodeException] should be thrownBy d.decodeRow(Array("x"))
+    a[FormatViolationException] should be thrownBy d.decodeRow(IArray("x"))
 
   "first field" should "need no MissingDataFallback (it is never missing)" in:
     // String has no MissingDataFallback; only the trailing Option[Int] does
     val d = CsvRowDecoder[WithOpt](formatHasNullString = false, allowRaggedRows = true)
-    d.decodeRow(Array("x")) shouldBe WithOpt("x", None)
+    d.decodeRow(IArray("x")) shouldBe WithOpt("x", None)
 
   it should "still require fallbacks for later fields" in:
     val errs = typeCheckErrors(
@@ -36,24 +37,24 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
 
   "decoder with ragged rows" should "use MissingDataFallback for absent trailing fields" in:
     val d = CsvRowDecoder[WithOpt](formatHasNullString = false, allowRaggedRows = true)
-    d.decodeRow(Array("x")) shouldBe WithOpt("x", None)
-    d.decodeRow(Array("x", "7")) shouldBe WithOpt("x", Some(7))
+    d.decodeRow(IArray("x")) shouldBe WithOpt("x", None)
+    d.decodeRow(IArray("x", "7")) shouldBe WithOpt("x", Some(7))
 
   "decoder with nullString" should "use NullFallback for null cells" in:
     // `a: String` needs a NullFallback too: a null cell can land on any field, and String has no automatic instance
     import ox.flow.csv.codec.default.nullFallback.given
     val d = CsvRowDecoder[WithOpt](formatHasNullString = true, allowRaggedRows = false)
-    d.decodeRow(Array("x", null)) shouldBe WithOpt("x", None)
-    d.decodeRow(Array("x", "7")) shouldBe WithOpt("x", Some(7))
+    d.decodeRow(IArray("x", null)) shouldBe WithOpt("x", None)
+    d.decodeRow(IArray("x", "7")) shouldBe WithOpt("x", Some(7))
 
   "encoder without nullString" should "use plain CsvEncoder" in:
     val e = CsvRowEncoder[Plain](formatHasNullString = false)
-    e.encodeRow(Plain("x", 7)) shouldBe Array("x", "7")
+    e.encodeRow(Plain("x", 7)) shouldBe IArray("x", "7")
 
   "encoder with nullString" should "prefer CsvEncoderWithNull so None becomes null" in:
     val e = CsvRowEncoder[WithOpt](formatHasNullString = true)
-    e.encodeRow(WithOpt("x", Some(7))) shouldBe Array("x", "7")
-    e.encodeRow(WithOpt("x", None)) shouldBe Array("x", null)
+    e.encodeRow(WithOpt("x", Some(7))) shouldBe IArray("x", "7")
+    e.encodeRow(WithOpt("x", None)) shouldBe IArray("x", null)
 
   "compile-time requirement" should "reject missing MissingDataFallback for ragged rows" in:
     val errs = typeCheckErrors(
@@ -78,10 +79,10 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
 
   "encoder with a null string" should "accept types that cannot hold a null" in:
     // String and Int have their own CsvEncoderWithNull: they encode as themselves, never as null
-    CsvRowEncoder[Plain](formatHasNullString = true).encodeRow(Plain("x", 7)) shouldBe Array("x", "7")
+    CsvRowEncoder[Plain](formatHasNullString = true).encodeRow(Plain("x", 7)) shouldBe IArray("x", "7")
 
   it should "accept a nullable field" in:
-    CsvRowEncoder[WithOpt](formatHasNullString = true).encodeRow(WithOpt("x", None)) shouldBe Array("x", null)
+    CsvRowEncoder[WithOpt](formatHasNullString = true).encodeRow(WithOpt("x", None)) shouldBe IArray("x", null)
 
   it should "reject a field whose type says nothing about nulls" in:
     val errs = typeCheckErrors("""CsvRowEncoder[WithCustom](formatHasNullString = true)""")
@@ -94,7 +95,7 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
     val enc = CsvRowEncoder[WithCustom](formatHasNullString = false)
     val err = java.io.ByteArrayOutputStream()
     val row = Console.withErr(err)(enc.encodeRow(WithCustom("x", null)))
-    row shouldBe Array("x", null)
+    row shouldBe IArray("x", null)
     info(err.toString.trim)
 
   it should "not warn when the format has a null string" in:

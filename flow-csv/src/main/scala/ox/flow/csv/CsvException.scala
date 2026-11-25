@@ -1,5 +1,4 @@
 package ox.flow.csv
-import ox.flow.csv.codec.CsvDecoder
 
 /** Raised while reading or writing CSV. Sealed, so the cases can be matched exhaustively.
   *
@@ -21,10 +20,14 @@ object CsvException:
     final case class UnexpectedNull(index: Int)
         extends FormatViolationException(s"Unexpected null at column index $index: the format defines no null string")
 
+    /** The format always reads the first record as a header, but the source held no record at all. */
+    final case class MissingHeader()
+        extends FormatViolationException("Missing header: the format requires one, but the source is empty")
+
     final case class TooManyColumns(expected: Int, actual: Int)
         extends FormatViolationException(s"Too many columns: expected $expected, got $actual")
 
-    /** Failed to decode field String into typed representation by [[CsvDecoder.decode]], which threw [[cause]]. */
+    /** Failed to decode field String into typed representation by [[ox.flow.csv.codec.CsvDecoder.decode]], which threw [[cause]]. */
     final class FieldDecodeException(val index: Int, val value: String, cause: Throwable)
         extends FormatViolationException(s"Cannot decode column $index from '$value': ${cause.getMessage}", cause)
 

@@ -2,8 +2,8 @@ package ox.flow.csv.codec
 
 /** Primitive default instances for [[MissingDataFallback]] and [[NullFallback]].
   *
-  * Import all: `import ox.flow.csv.codec.defaults.all.given` Import by typeclass: `import ox.flow.csv.codec.defaults.missingData.given`
-  * `import ox.flow.csv.codec.defaults.nullData.given`
+  * Import all: `import ox.flow.csv.codec.default.all.given` Import by typeclass:
+  * `import ox.flow.csv.codec.default.missingDataFallback.given` `import ox.flow.csv.codec.default.nullFallback.given`
   */
 object default:
 
