@@ -226,6 +226,62 @@ object Format:
 
   object Builder:
 
+    /* The shapes parsing can yield. Each is lazy: nothing is read until the outer flow is run.
+     *
+     * The outer flow holds at most one element - the header, and the rows drawing from the same parse. It is empty when the source held no
+     * record at all, so an empty file is the empty outer flow rather than a header-less element: absence of content and absence of a header
+     * are different things and are told apart here. The rows are only valid while that element is being handled, see
+     * [[ParserFormat.parseData]].
+     *
+     * Two axes. Comments widen: a [[Header]] is one member of the union a comment-reading shape holds, so a shape that never reads
+     * comments is accepted wherever one that may is expected. Presence does not: `Header` is not an `Option`, so pushing a certain
+     * header into a shape that allows none is a `map` to `Some` on the caller's side.
+     */
+
+    /** It can be [[Flow.empty]] or contain arbitrary number of [[T]]
+     * @note This format forces parsing first row as [[T]]
+     * */
+    private type Headerless[T] = Flow[T]
+
+    /** It can be [[Flow.empty]] or contain following elements in order:
+     * - exactly one [[Header]]
+     * - zero or more [[T]]
+     * - 
+     * @note This format forces parsing first row as [[Header]]
+     * */
+    private type Headed[T] = Flow[(Header, Flow[T])]
+
+    /** It can be [[Flow.empty]] or contain following elements in order:
+     * - exactly one [[Header]] or [[NoHeader]]
+     * - zero or more [[T]]
+     *
+     * @note [[ParserFormat.parseData]] and [[parseCsv]] will never produce [[Flow[NoHeader,Flow.empty]]], [[Flow.empty]] will be produced instead
+     * */
+    private type MaybeHeaded[T] = Flow[(Header | NoHeader, Flow[T])]
+
+    /** As [[Headerless]], where zero or more [[Comment]] can be placed before each [[T]] and at end of stream.
+     * @note This format forces parsing first row (after comments) as [[T]]
+     * */
+    private type HeaderlessCommented[T] = Flow[T | Comment]
+
+    /** It can be [[Flow.empty]] or contain following elements in order:
+     * - exactly one [[Header]] or [[CommentedHeader]]
+     * - zero or more [[T]] preceded by zero or more [[Comment]]
+     * - zero or more [[Comment]] before end
+     * 
+     * note: This format forces interpreting first row as [[Header]] if no [[Comment]] encountered or [[CommentedHeader]] otherwise
+     * */
+    private type HeadedCommented[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
+
+    /** It can be [[Flow.empty]] or contain following elements in order:
+     * - optionally a [[Header]] or [[CommentedHeader]], with [[NoHeader]] encoding absence
+     * - zero or more comments for each [[T]]
+     * - zero or more [[T]]
+     * - zero or more trailing comments
+     *   @note [[ParserFormat.parseData]] and [[parseCsv]] will never produce [[Flow[NoHeader,Flow.empty]]], [[Flow.empty]] will be produced instead
+     */
+    private type MaybeHeadedCommented[T] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
+
     extension [S](self: Builder[S])
       /** Builds the format for `T` from the settings `S` carries.
         *
