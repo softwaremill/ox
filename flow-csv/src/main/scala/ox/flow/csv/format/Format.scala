@@ -17,29 +17,11 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** A [[Flow]] drawn from the scope `C`, and so valid only where that scope is.
+/** A [[Flow]] drawn from the scope that produced capability `C`, and so valid only where that scope is.
   *
-  * Documentation, not enforcement: it is an opaque subtype of [[Flow]], so the flow's own operations are all available and nothing stops
-  * one being carried out of its scope - running it there finds the parse closed, and yields whatever had been buffered rather than the
-  * data. Capture checking would make that a compile error, naming the scope with `^{ox}`; a capture set holds terms rather than types, so
-  * this alias cannot become that, and each signature would be rewritten instead.
+  * Serves only documentation purposes, no compile-time guarantees are included.
   */
 opaque type CFlow[C <: Singleton, T] <: Flow[T] = Flow[T]
-
-object CFlow:
-  /** Marks `flow` as drawn from the scope `C`. Only a parse should call this - it is an assertion about where the flow came from, which
-    * the type cannot check.
-    */
-  private[csv] def apply[C <: Singleton, T](flow: Flow[T]): CFlow[C, T] = flow
-
-/** The shapes a format reads and writes come in pairs: what a parser yields and what a printer takes.
-  *
-  * A parser's is wrapped in `(ox: Ox) ?=>`, since reading the header means the parse has started, and the rows it hands back draw from
-  * that parse - they are valid for as long as the scope, and running them afterwards finds the parser closed. A printer is handed data
-  * and starts nothing, so it takes the bare tuple and needs no scope.
-  *
-  * Where there is no header there is nothing to read ahead of the rows, so those shapes are a plain [[Flow]] either way.
-  */
 
 /** Zero or more [[T]], with no header either side of the parse.
  *
@@ -654,7 +636,7 @@ object Format:
         firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames) match
           case h: Header => Some(h)
           case _         => None
-      (header.getOrElse(ox.flow.csv.NoHeader), CFlow(rows.map(rowDecoder.decodeRow)))
+      (header.getOrElse(ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
 
     def writeData(data: (Header | NoHeader, Flow[T])): Flow[String] =
       val (header, rows) = data
@@ -729,7 +711,7 @@ object Format:
     def parseData(data: Flow[String]): (ox: Ox) ?=> (Header, CFlow[ox.type, T]) =
       val (header, rows) = splitFirstRecord(format, data): firstRow =>
         Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
-      (header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()), CFlow(rows.map(rowDecoder.decodeRow)))
+      (header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()), rows.map(rowDecoder.decodeRow))
 
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. */
     def writeData(data: (Header, Flow[T])): Flow[String] =
