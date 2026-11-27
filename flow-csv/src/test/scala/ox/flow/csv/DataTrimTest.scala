@@ -2,9 +2,12 @@ package ox.flow.csv
 
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
+import ox.Ox
+import ox.supervised
 import ox.flow.Flow
 import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.format.Format
+import ox.flow.csv.format.{CFlow, ParserFormat}
 
 /** A row with more cells than `T` has fields: the [[ox.flow.csv.codec.SurplusDataHandler]] decides, dropping them by default. */
 class DataTrimTest extends AnyWordSpec with Matchers:
@@ -13,8 +16,12 @@ class DataTrimTest extends AnyWordSpec with Matchers:
 
   import ox.flow.csv.*
 
-  private def parse[T](format: ox.flow.csv.format.ParserFormat[Flow[(Header | NoHeader, Flow[T])]], text: String) =
-    format.parseData(Flow.fromValues(text)).dropHeader.runToList()
+  // `scope` rather than `ox`, which would shadow the package and make `ox.flow...` resolve to the parameter
+  private def parse[T](
+      format: ParserFormat[(scope: Ox) ?=> (Header | NoHeader, CFlow[scope.type, T])],
+      text: String
+  ) =
+    supervised(format.parseData(Flow.fromValues(text)).dropHeader.runToList())
 
   "Excel" should:
 

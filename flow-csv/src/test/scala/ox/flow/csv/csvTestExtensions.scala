@@ -2,23 +2,16 @@ package ox.flow.csv
 
 import ox.flow.Flow
 
-/** The tuple-shaped parse result, read the way the tests want it.
+/** The parse result read the way the tests want it.
   *
-  * The parsed value is a `Flow` of `(header, rows)` pairs, so these are the two projections the tests reach for. They are test-local on
-  * purpose: the main API exposes the nested flow directly, without a wrapper type.
+  * A parse yields `(header, rows)` directly now, so these are plain tuple projections - kept because most tests care about one side only,
+  * and `_1`/`_2` reads worse at a call site than a name. Test-local on purpose: the main API hands back the tuple without a wrapper.
   *
-  * The rows are only valid while the pair that carries them is being handled, so each of these consumes the pair in place rather than
-  * letting it escape.
+  * The rows draw from the parse that produced them, so they are valid for as long as the scope that parsed them.
   */
-extension [H, T](c: Flow[(H, Flow[T])])
+extension [H, T](c: (H, Flow[T]))
   /** The data rows alone, whatever the first record turned out to be. */
-  def dropHeader: Flow[T] = c.flatMap((_, rows) => rows)
+  def dropHeader: Flow[T] = c._2
 
-  /** Every row of every pair, flattened - the same as [[dropHeader]] for a single-pair parse, named for what the tests mean by it. */
-  def toFlow: Flow[T] = c.flatMap((_, rows) => rows)
-
-  /** The headers alone, with the rows of each pair drained so the parse still advances. */
-  def takeHeader: Flow[H] = c.map((h, rows) => { rows.runDrain(); h })
-
-  /** Applies `f` to the rows of each pair, in place. */
-  def onData[U](f: Flow[T] => Flow[U]): Flow[(H, Flow[U])] = c.map((h, rows) => (h, f(rows)))
+  /** The header alone. An ordinary value, so unlike the rows it may be kept for as long as you like. */
+  def takeHeader: H = c._1

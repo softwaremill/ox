@@ -21,16 +21,16 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
   it should "read them back" in:
     val fmt = Format.InformixUnload[Row]
     val text = fmt.writeData(Flow.fromValues(Row("a", "b"), Row("c", "d"))).runToList().mkString
-    val back = fmt.parseData(Flow.fromValues(text)).runToList()
+    val back = ox.supervised(fmt.parseData(Flow.fromValues(text)).runToList())
     info(s"parsed: $back")
     back shouldBe List(Row("a", "b"), Row("c", "d"))
 
   "a header format" should "round-trip data rows" in:
     val fmt = Format.Rfc4180[Row]
     val rows = Flow.fromValues(Row("a", "b"), Row("c", "d"))
-    val text = fmt.writeData(Flow.fromValues((NoHeader, rows))).runToList().mkString
+    val text = fmt.writeData((NoHeader, rows)).runToList().mkString
     info(s"""written: ${text.replace("\r", "\\r").replace("\n", "\\n")}""")
-    val back = fmt.parseData(Flow.fromValues(text)).dropHeader.runToList()
+    val back = ox.supervised(fmt.parseData(Flow.fromValues(text)).dropHeader.runToList())
     info(s"parsed: $back")
     back shouldBe List(Row("a", "b"), Row("c", "d"))
   it should "build a headed stream from a flow of rows" in:
@@ -42,7 +42,7 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
 
   it should "build a headerless stream from a flow of rows" in:
     val fmt = Format.Rfc4180[Row]
-    val text = fmt.writeData(Flow.fromValues((NoHeader, Flow.fromValues(Row("a", "b"))))).runToList().mkString
+    val text = fmt.writeData((NoHeader, Flow.fromValues(Row("a", "b")))).runToList().mkString
     text should startWith("a,b")
 
 end RoundTripTest

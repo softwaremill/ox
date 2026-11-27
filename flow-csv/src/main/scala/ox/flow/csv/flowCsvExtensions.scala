@@ -1,5 +1,6 @@
 package ox.flow.csv
 
+import ox.Ox
 import ox.flow.Flow
 import ox.flow.csv.Header
 import ox.flow.csv.format.{ParserFormat, PrinterFormat}
@@ -63,4 +64,4 @@ extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parse
   * }}}
   */
 extension [T](rows: Flow[T])
-  def prependHeader(header: Header): Flow[(Header, Flow[T])] = Flow.fromValues((header, rows))
+  def prependHeader(header: Header): (Header, Flow[T]) = (header, rows)
