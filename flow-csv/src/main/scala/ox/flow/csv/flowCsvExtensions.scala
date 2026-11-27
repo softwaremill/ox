@@ -3,7 +3,7 @@ package ox.flow.csv
 import ox.Ox
 import ox.flow.Flow
 import ox.flow.csv.Header
-import ox.flow.csv.format.{ParserFormat, PrinterFormat}
+import ox.flow.csv.format.{CsvFlow, ParserFormat, PrinterFormat}
 
 /** Writes `f` as CSV text, one element of the resulting flow per record.
   *
@@ -65,3 +65,14 @@ extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parse
   */
 extension [T](rows: Flow[T])
   def prependHeader(header: Header): (Header, Flow[T]) = (header, rows)
+
+/** Writes a parsed flow as CSV text, printing each element's rows where they are live.
+  *
+  * The parse owns its rows only while the element carrying them is being handled, so this prints inside that element rather than
+  * handing the rows out: the result is an ordinary scope-free `Flow[String]`.
+  */
+extension [H, T](parsed: Flow[(H, CsvFlow[T])])
+  def printCsv(fmt: PrinterFormat[(H, Flow[T])]): Flow[String] =
+    Flow.usingEmit: emit =>
+      parsed.runForeach: (header, rows) =>
+        fmt.writeData((header, rows.underlying)).runToEmit(emit)

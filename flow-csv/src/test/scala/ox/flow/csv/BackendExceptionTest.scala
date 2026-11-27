@@ -6,7 +6,7 @@ import ox.flow.Flow
 import ox.flow.FlowEmit
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.format.Format
+import ox.flow.csv.format.{CsvFlow, Format}
 
 import scala.concurrent.duration.*
 
@@ -25,7 +25,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   import ox.flow.csv.*
 
   /** The data rows alone, dropping whatever the first record turned out to be. */
-  extension [T](c: (Header | NoHeader, Flow[T])) private def rows: Flow[T] = c._2
+  extension [T](c: Flow[(Header | NoHeader, CsvFlow[T])]) private def rows: Flow[T] = c.dropHeader
 
   private def rootCauseOf(e: Throwable): Throwable =
     e shouldBe a[ox.channels.ChannelClosedException.Error]
@@ -135,26 +135,34 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     * the value handed back is the rows of that pass. Running it twice does not re-parse - the second run finds the iterator spent. What
     * is still free is anything built around consuming it, which is what the wrapper tests below pin.
     */
-  it should "be a single pass, not a re-runnable description" in:
-    supervised:
-      val (_, rows) = Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person])
-      rows.runToList() should have size 200
-      // the same parse again: the records are gone, so this is not the data over
-      rows.runToList().size should not be 200
+  it should "be a single pass within one element, not a re-runnable description" in:
+    val sizes = Flow
+      .fromValues(manyRows)
+      .parseCsv(Format.Rfc4180[Person])
+      .map: (_, rows) =>
+        val first = rows.underlying.runToList().size
+        // the same parse again: the records are gone, so this is not the data over
+        (first, rows.underlying.runToList().size)
+      .runToList()
+      .head
+    sizes._1 shouldBe 200
+    sizes._2 should not be 200
 
-  it should "feed a concurrent consumer within the scope" in:
-    supervised:
-      val (_, rows) = Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person])
-      val expected = (1 to 200).map(i => Person(s"n$i", i)).toList
-      // one pass, consumed through a fork: mapPar moves the work off this thread but joins before the stage ends
-      ox.timeout(10.seconds)(rows.mapPar(4)(identity).runToList()) shouldBe expected
+  it should "feed a concurrent consumer within the element" in:
+    val expected = (1 to 200).map(i => Person(s"n$i", i)).toList
+    // one pass, consumed through a fork: mapPar moves the work off this thread but joins before the stage ends
+    val got = supervised:
+      ox.timeout(10.seconds):
+        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).onData(_.mapPar(4)(identity)).dropHeader.runToList()
+    got shouldBe expected
 
   it should "fail when the source is malformed, as the header is read" in:
-    // the first record is pulled by `parseCsv` itself, so a source that cannot yield one fails there rather than at the run
-    supervised:
-      intercept[CsvException.MalformedCsvException] {
-        Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person])
-      }.detail should include("EOF reached before encapsulated token finished")
+    // the parse is a description: the first record is pulled when the flow is run, so a source that cannot yield one fails there
+    // rather than at the call that built it
+    val parsed = Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person])
+    intercept[CsvException.MalformedCsvException] {
+      parsed.dropHeader.runToList()
+    }.detail should include("EOF reached before encapsulated token finished")
 
   /** A parse is scope-bound, but consuming it inside a flow of one's own is not: the scope is opened and closed within the lambda, and
     * only the decoded rows cross out. What comes back is an ordinary description again - movable, re-runnable, and safe to run anywhere.
@@ -179,10 +187,12 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
 
   it should "carry the header out as an element, still free of any scope" in:
     val all: Flow[Header | NoHeader | Person] = Flow.usingEmit: emit =>
-      supervised:
-        val (h, rows) = Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person])
-        emit(h)
-        rows.runToEmit(emit)
+      Flow
+        .fromValues("name,age\r\nann,31\r\n")
+        .parseCsv(Format.DefaultStrict[Person])
+        .runForeach: (h, rows) =>
+          emit(h)
+          rows.underlying.runToEmit(emit)
 
     all.runToList() shouldBe List(Header("name", "age"), Person("ann", 31))
 

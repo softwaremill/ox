@@ -17,11 +17,36 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** A [[Flow]] drawn from the scope that produced capability `C`, and so valid only where that scope is.
+/** The rows of a parse, drawn from the parse that produced them and so valid only while the element carrying them is being handled.
   *
-  * Serves only documentation purposes, no compile-time guarantees are included.
+  * It is deliberately inert: it has no upper bound and no public way back to a [[Flow]], so a value held past its element can do
+  * nothing rather than silently yield a truncated prefix. [[CsvFlow.transform]] is the way to work with the rows, and
+  * [[CsvFlow.unfold]] the marked escape for everything it does not cover.
   */
-opaque type CFlow[C <: Singleton, T] <: Flow[T] = Flow[T]
+opaque type CsvFlow[+T] = Flow[T]
+
+object CsvFlow:
+  private[csv] def apply[T](f: Flow[T]): CsvFlow[T] = f
+
+  extension [T](c: CsvFlow[T])
+    private[csv] def underlying: Flow[T] = c
+
+    /** Works with the rows as an ordinary [[Flow]]. The callback runs where the rows are live, and what it returns is wrapped straight
+      * back up, so nothing runnable leaves the chain.
+      *
+      * @note
+      *   The flow handed to the callback is valid only for the duration of the call: do not let it outlive one, by stashing it or by
+      *   handing it to a fork that is not joined before the callback returns.
+      */
+    def transform[U](f: Flow[T] => Flow[U]): CsvFlow[U] = f(c)
+
+    /** The rows as a plain [[Flow]], valid only inside the scope that is handling the element carrying them.
+      *
+      * The `using Ox` is evidence that some scope is in context, not that it is the right one: running the result after the element
+      * has been handled yields a silently truncated prefix. Prefer [[transform]], which cannot be got wrong this way.
+      */
+    def unfold(using Ox): Flow[T] = c
+end CsvFlow
 
 /** Zero or more [[T]], with no header either side of the parse.
  *
@@ -39,7 +64,7 @@ type HeaderlessPrinter[T] = PrinterFormat[Flow[T]]
  *   not a failure - unlike [[HeadedParser]].
  * */
 type MaybeHeadedPrinter[T] = PrinterFormat[(Header | NoHeader, Flow[T])]
-type MaybeHeadedParser[T] = ParserFormat[(ox: Ox) ?=> (Header | NoHeader, CFlow[ox.type, T])]
+type MaybeHeadedParser[T] = ParserFormat[Flow[(Header | NoHeader, CsvFlow[T])]]
 
 /** A [[Header]], then zero or more [[T]].
  *
@@ -49,8 +74,8 @@ type MaybeHeadedParser[T] = ParserFormat[(ox: Ox) ?=> (Header | NoHeader, CFlow[
  * */
 type HeadedPrinter[T] = PrinterFormat[(Header, Flow[T])]
 
-/** What [[ParserFormat.parseData]] yields for this shape. `Repr` itself is the printer's, since `parseData` wraps it in the scope. */
-type HeadedParser[T] = ParserFormat[(ox: Ox) ?=> (Header, CFlow[ox.type, T])]
+/** What [[ParserFormat.parseData]] yields for this shape: the pair arrives as the element of a flow, which owns the parse. */
+type HeadedParser[T] = ParserFormat[Flow[(Header, CsvFlow[T])]]
 
 /** As [[Headerless]], where zero or more [[Comment]] can be placed before each [[T]] and at end of stream.
  * @note This format forces parsing first row (after comments) as [[T]]
@@ -64,7 +89,7 @@ type HeaderlessCommented[T] = Flow[T | Comment]
  *   and an empty source is a [[CsvException.FormatViolationException.MissingHeader]].
  * */
 type HeadedCommentedPrinter[T] = (Header | CommentedHeader, Flow[T | Comment])
-type HeadedCommentedParser[T] = (ox: Ox) ?=> (Header | CommentedHeader, CFlow[ox.type, T | Comment])
+type HeadedCommentedParser[T] = Flow[(Header | CommentedHeader, CsvFlow[T | Comment])]
 
 /** A [[Header]], [[CommentedHeader]] or [[NoHeader]], then zero or more [[T]], each preceded by zero or more [[Comment]], and
  * trailing comments.
@@ -74,7 +99,7 @@ type HeadedCommentedParser[T] = (ox: Ox) ?=> (Header | CommentedHeader, CFlow[ox
  * */
 type MaybeHeadedCommentedPrinter[T] = (Header | CommentedHeader | NoHeader, Flow[T | Comment])
 type MaybeHeadedCommentedParser[T] =
-  (ox: Ox) ?=> (Header | CommentedHeader | NoHeader, CFlow[ox.type, T | Comment])
+  Flow[(Header | CommentedHeader | NoHeader, CsvFlow[T | Comment])]
 
 sealed trait ParserFormat[+Repr]:
   /** Parses `data` into this format's representation.
@@ -631,12 +656,13 @@ object Format:
       * What the first record is comes from [[FirstRow]], which for this shape may answer either way. An empty source has no first record
       * and so no header: that is [[NoHeader]] with no rows, not a failure - a header is optional here.
       */
-    def parseData(data: Flow[String]): (ox: Ox) ?=> (Header | NoHeader, CFlow[ox.type, T]) =
-      val (header, rows) = splitFirstRecord(format, data): firstRow =>
+    def parseData(data: Flow[String]): Flow[(Header | NoHeader, CsvFlow[T])] =
+      splitFirstRecord(format, data) { firstRow =>
         firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames) match
           case h: Header => Some(h)
           case _         => None
-      (header.getOrElse(ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
+      }.map: (header, rows) =>
+        (header.getOrElse(ox.flow.csv.NoHeader), CsvFlow(rows.map(rowDecoder.decodeRow)))
 
     def writeData(data: (Header | NoHeader, Flow[T])): Flow[String] =
       val (header, rows) = data
@@ -661,19 +687,29 @@ object Format:
     */
   private def splitFirstRecord(format: RawCsvFormat, data: Flow[String])(
       headerOf: IArray[String | Null] => Option[Header]
-  )(using Ox, BufferCapacity): (Option[Header], Flow[IArray[String | Null]]) =
-    val parser = adaptExceptions(format.underlying.parse(ChannelReader(data.runToChannel())))
-    releaseAfterScope(closeSuppressing(parser, null))
-    val records = parser.iterator()
-    if !adaptExceptions(records.hasNext) then (None, Flow.empty)
-    else
-      val firstCells = cellsOf(adaptExceptions(records.next()))
-      // the rest of the records come off the same iterator, pulled as the consumer asks for them
-      val rest = Flow.usingEmit[IArray[String | Null]]: emitRow =>
-        while adaptExceptions(records.hasNext) do emitRow(cellsOf(adaptExceptions(records.next())))
-      headerOf(firstCells) match
-        case header @ Some(_) => (header, rest)
-        case None             => (None, rest.prepend(Flow.fromValues(firstCells)))
+  )(using BufferCapacity): Flow[(Option[Header], Flow[IArray[String | Null]])] =
+    Flow.usingEmit: emit =>
+      // the body of `unsupervised` runs on the calling thread, so `emit` is called from it as well (as required),
+      // while the flow producing the text is run in a fork by `runToChannel`
+      unsupervised:
+        val parser = adaptExceptions(format.underlying.parse(ChannelReader(data.runToChannel())))
+        var failure: Throwable | Null = null
+        try
+          val records = parser.iterator()
+          if adaptExceptions(records.hasNext) then
+            val firstCells = cellsOf(adaptExceptions(records.next()))
+            // the rest of the records come off the same iterator, pulled as the consumer asks for them
+            val rest = Flow.usingEmit[IArray[String | Null]]: emitRow =>
+              while adaptExceptions(records.hasNext) do emitRow(cellsOf(adaptExceptions(records.next())))
+            headerOf(firstCells) match
+              case header @ Some(_) => emit((header, rest))
+              case None             => emit((None, rest.prepend(Flow.fromValues(firstCells))))
+        catch
+          case e: Throwable =>
+            failure = e
+            throw e
+        finally closeSuppressing(parser, failure)
+        end try
   end splitFirstRecord
 
   private final class NoHeaderFormat[T, S](
@@ -708,10 +744,14 @@ object Format:
       * @throws CsvException.FormatViolationException.MissingHeader
       *   if the source is empty, so that no header could be read
       */
-    def parseData(data: Flow[String]): (ox: Ox) ?=> (Header, CFlow[ox.type, T]) =
-      val (header, rows) = splitFirstRecord(format, data): firstRow =>
+    def parseData(data: Flow[String]): Flow[(Header, CsvFlow[T])] =
+      splitFirstRecord(format, data) { firstRow =>
         Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
-      (header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()), rows.map(rowDecoder.decodeRow))
+      }.map: (header, rows) =>
+        (
+          header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()),
+          CsvFlow(rows.map(rowDecoder.decodeRow))
+        )
 
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. */
     def writeData(data: (Header, Flow[T])): Flow[String] =
