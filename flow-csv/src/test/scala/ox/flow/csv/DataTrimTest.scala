@@ -7,8 +7,7 @@ import ox.supervised
 import ox.flow.Flow
 import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.format.Format
-import ox.flow.csv.format.ParserFormat
-import ox.flow.csv.format.Format.MaybeHeadedParser
+import ox.flow.csv.format.{MaybeHeadedParser, ParserFormat}
 
 /** A row with more cells than `T` has fields: the [[ox.flow.csv.codec.SurplusDataHandler]] decides, dropping them by default. */
 class DataTrimTest extends AnyWordSpec with Matchers:

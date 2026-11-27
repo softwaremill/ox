@@ -39,9 +39,25 @@ opaque type CFlow[C <: Singleton, T] <: Flow[T] = Flow[T]
   * that parse - they are valid for as long as the scope, and running them afterwards finds the parser closed. A printer is handed data
   * and starts nothing, so it takes the bare tuple and needs no scope.
   *
-  * Where there is no header there is nothing to read ahead of the rows, so those shapes are a plain [[Flow]] either way. Each is
-  * declared beside the formats that use it.
+  * Where there is no header there is nothing to read ahead of the rows, so those shapes are a plain [[Flow]] either way.
   */
+
+/** Zero or more [[T]], with no header either side of the parse.
+ *
+ * Nothing is read ahead of the rows, so a parse of this shape starts nothing that has to outlive it: it needs no scope, and parser and
+ * printer agree.
+ * @note This format forces parsing first row as [[T]]
+ * */
+type Headerless[T] = Flow[T]
+
+/** A [[Header]] or [[NoHeader]], then zero or more [[T]].
+ *
+ * @note
+ *   An empty source has no first record and so no header: the result is `(NoHeader, Flow.empty)`. A header is optional here, so that is
+ *   not a failure - unlike [[HeadedParser]].
+ * */
+type MaybeHeadedPrinter[T] = (Header | NoHeader, Flow[T])
+type MaybeHeadedParser[T] = (ox: Ox) ?=> (Header | NoHeader, CFlow[ox.type, T])
 
 /** A [[Header]], then zero or more [[T]].
  *
@@ -105,15 +121,6 @@ object Format:
     * @see
     *   [[Builder.Default]], the seed carrying these settings, to start a custom dialect from
     */
-  /** A [[Header]] or [[NoHeader]], then zero or more [[T]] - what the formats below read and write.
-    *
-    * @note
-    *   An empty source has no first record and so no header: the result is `(NoHeader, Flow.empty)`. A header is optional here, so that
-    *   is not a failure - unlike [[HeadedParser]].
-    */
-  type MaybeHeadedPrinter[T] = (Header | NoHeader, Flow[T])
-  type MaybeHeadedParser[T] = (ox: Ox) ?=> (Header | NoHeader, CFlow[ox.type, T])
-
   inline def Default[T](using mir: ProductOf[T]): Format[MaybeHeadedParser[T], MaybeHeadedPrinter[T]] =
     Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
 
@@ -224,14 +231,6 @@ object Format:
     * @see
     *   [[Builder.InformixUnload]], the seed carrying these settings, to start a custom dialect from
     */
-  /** Zero or more [[T]], with no header either side of the parse - what the formats below read and write.
-    *
-    * Nothing is read ahead of the rows, so a parse of this shape starts nothing that has to outlive it: it needs no scope, and parser
-    * and printer agree.
-    * @note This format forces parsing first row as [[T]]
-    */
-  type Headerless[T] = Flow[T]
-
   inline def InformixUnload[T](using mir: ProductOf[T]): Format[Headerless[T], Headerless[T]] =
     Format.noHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadApache,
