@@ -26,7 +26,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   import ox.flow.csv.*
 
   /** The data rows alone, dropping whatever the first record turned out to be. */
-  extension [T](c: Flow[(Header | NoHeader, CsvFlow[T])]) private def rows: Flow[T] = csvTestExtensions.dropHeader(c)
+  extension [T](c: PlainCsvFlow[T]) private def rows: Flow[T] = c.dropHeader
 
   private def rootCauseOf(e: Throwable): Throwable =
     e shouldBe a[ox.channels.ChannelClosedException.Error]
@@ -140,10 +140,11 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     val sizes = Flow
       .fromValues(manyRows)
       .parseCsv(Format.Rfc4180[Person])
-      .map: (_, rows) =>
-        val first = rows.underlying.runToList().size
+      .onData: rows =>
+        val first = rows.runToList().size
         // the same parse again: the records are gone, so this is not the data over
-        (first, rows.underlying.runToList().size)
+        Flow.fromValues((first, rows.runToList().size))
+      .dropHeader
       .runToList()
       .head
     sizes._1 shouldBe 200
@@ -187,20 +188,16 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     all(results) shouldBe expected
 
   it should "carry the header out as an element, still free of any scope" in:
-    val all: Flow[Header | NoHeader | Person] = Flow.usingEmit: emit =>
-      Flow
-        .fromValues("name,age\r\nann,31\r\n")
-        .parseCsv(Format.DefaultStrict[Person])
-        .runForeach: (h, rows) =>
-          emit(h)
-          rows.underlying.runToEmit(emit)
+    // toFlow is exactly this: the header first, then the rows, in file order
+    val all: Flow[Header | Person] =
+      Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person]).toFlow
 
     all.runToList() shouldBe List(Header("name", "age"), Person("ann", 31))
 
   "print" should "propagate a failure of the printed flow unwrapped" in:
     val e = intercept[Boom]:
       val rows = Flow.fromValues(Person("ann", 31)).concat(Flow.failed(Boom("upstream")))
-      (NoHeader, rows).printCsv(Format.Rfc4180[Person]).runToList()
+      rows.withoutHeader.printCsv(Format.Rfc4180[Person]).runToList()
     e.msg shouldBe "upstream"
 
 end BackendExceptionTest

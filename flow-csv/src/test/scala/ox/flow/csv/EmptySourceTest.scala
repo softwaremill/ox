@@ -35,17 +35,17 @@ class EmptySourceTest extends AnyFlatSpec with Matchers:
 
   for (name, fmt) <- maybeHeaded do
     s"$name, which may read a header" should "yield an empty flow for a source with no elements" in:
-      noElements.parseCsv(fmt).runToList() shouldBe empty
+      noElements.parseCsv(fmt).takeHeader.runToList() shouldBe empty
 
     it should "yield an empty flow for a source of empty text" in:
-      emptyText.parseCsv(fmt).runToList() shouldBe empty
+      emptyText.parseCsv(fmt).takeHeader.runToList() shouldBe empty
 
     it should "give no rows either, for either kind of empty source" in:
       noElements.parseCsv(fmt).dropHeader.runToList() shouldBe empty
       emptyText.parseCsv(fmt).dropHeader.runToList() shouldBe empty
 
     it should "still yield a pair once there is a record" in:
-      noElements.concat(Flow.fromValues("a,b\r\n")).parseCsv(fmt).runToList() should have size 1
+      noElements.concat(Flow.fromValues("a,b\r\n")).parseCsv(fmt).takeHeader.runToList() should have size 1
 
   for (name, fmt) <- headerless do
     s"$name, which reads no header" should "yield an empty flow for either kind of empty source" in:

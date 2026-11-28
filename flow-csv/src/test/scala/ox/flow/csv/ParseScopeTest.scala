@@ -54,21 +54,21 @@ class ParseScopeTest extends AnyFlatSpec with Matchers:
       parsed.dropHeader.mapPar(4)(identity).take(3).runToList() should have size 3
 
   it should "be consumable after the header has been read" in:
-    val (header, size) = parsed.map((h, rows) => (h, rows.underlying.runToList().size)).runToList().head
-    header shouldBe a[Row | Header | NoHeader]
-    size shouldBe expected
+    // takeHeader drains each element's rows, so the header comes out while the parse still advances
+    parsed.takeHeader.runToList().head shouldBe a[Row | Header | NoHeader]
 
-  it should "be consumable through transform, which keeps the rows in place" in:
+  it should "be consumable through onData, which keeps the rows in place" in:
     parsed.onData(_.map(identity)).dropHeader.runToList() should have size expected
 
-  /** The parse owns its rows only while the element carrying them is being handled, and [[CsvFlow]] is inert outside it: it has no
-    * upper bound and no public way back to a [[Flow]], so a value held past its element cannot be run at all. The escape that used to
-    * yield a silently truncated prefix is therefore not expressible, and this pins that it stays that way.
+  it should "carry the header and the rows out together, in file order" in:
+    parsed.toFlow.runToList() should have size expected
+
+  /** The parse owns its rows only while the element carrying them is being handled, and the type says so: [[PlainCsvFlow]] is opaque,
+    * so the pair cannot be taken out of it at all - there is no `runToList`, no `runForeach`, no `map` over the element. The escape
+    * that used to yield a silently truncated prefix is not expressible, and the operations below are the whole of what can be done.
     */
-  "rows held past their element" should "not be runnable at all" in:
-    val escaped = AtomicReference[Option[CsvFlow[Row]]](None)
-    parsed.runForeach((_, rows) => escaped.set(Some(rows)))
-    // the value is still there, and inert: outside this module there is no `run` on it, and no widening to Flow, so
-    // `escaped.get().get.runToList()` and `val f: Flow[Row] = escaped.get().get` are both rejected at compile time.
-    escaped.get() shouldBe defined
+  "the pair behind a parse" should "not be reachable outside the module" in:
+    // `parsed.runToList()`, `parsed.runForeach(...)` and `parsed.map(...)` are all rejected at compile time: the only ways in are
+    // onData, which hands the rows over where they are live, and dropHeader/takeHeader/toFlow, which consume them in place.
+    parsed.onData(_.take(2)).dropHeader.runToList() should have size 2
 end ParseScopeTest

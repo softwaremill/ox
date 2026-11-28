@@ -39,6 +39,11 @@ private[csv] def plainHeadedOf[T](b: Flow[(Header, CsvFlow[T])]): PlainHeadedCsv
   */
 private[csv] def backingOf[T](c: AnyCsvFlow[T]): Flow[(Header | CommentedHeader | NoHeader, CsvFlow[T | Comment])] = c
 
+/** As [[backingOf]], at the narrower types: each knows more about its header, and that is what a printer of that shape needs. */
+private[csv] def headedBackingOf[T](c: HeadedCsvFlow[T]): Flow[(Header | CommentedHeader, CsvFlow[T | Comment])] = c
+private[csv] def plainBackingOf[T](c: PlainCsvFlow[T]): Flow[(Header | NoHeader, CsvFlow[T])] = c
+private[csv] def plainHeadedBackingOf[T](c: PlainHeadedCsvFlow[T]): Flow[(Header, CsvFlow[T])] = c
+
 /** Builds the four, and reads a loose flow as one. */
 object CsvFlows:
   /** Data rows, with no header. */

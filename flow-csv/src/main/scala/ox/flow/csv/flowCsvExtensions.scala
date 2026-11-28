@@ -64,15 +64,9 @@ extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parse
   * }}}
   */
 extension [T](rows: Flow[T])
-  def prependHeader(header: Header): (Header, Flow[T]) = (header, rows)
+  /** The rows under `header`, ready to print: a header is always there, and no comment can occur either side. */
+  def prependHeader(header: Header): PlainHeadedCsvFlow[T] = CsvFlows.of(header, rows)
 
-/** Writes a parsed flow as CSV text, printing each element's rows where they are live.
-  *
-  * The parse owns its rows only while the element carrying them is being handled, so this prints inside that element rather than
-  * handing the rows out: the result is an ordinary scope-free `Flow[String]`.
-  */
-extension [H, T](parsed: Flow[(H, CsvFlow[T])])
-  def printCsv(fmt: PrinterFormat[(H, Flow[T])]): Flow[String] =
-    Flow.usingEmit: emit =>
-      parsed.runForeach: (header, rows) =>
-        fmt.writeData((header, rows.underlying)).runToEmit(emit)
+  /** The rows with no header, ready to print. The counterpart of [[prependHeader]] for a format whose header is optional. */
+  def withoutHeader: PlainCsvFlow[T] = CsvFlows.of(rows)
+
