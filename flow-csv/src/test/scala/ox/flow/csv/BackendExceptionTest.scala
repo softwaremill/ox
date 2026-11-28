@@ -3,6 +3,7 @@ package ox.flow.csv
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 import ox.flow.FlowEmit
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
@@ -25,7 +26,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   import ox.flow.csv.*
 
   /** The data rows alone, dropping whatever the first record turned out to be. */
-  extension [T](c: Flow[(Header | NoHeader, CsvFlow[T])]) private def rows: Flow[T] = c.dropHeader
+  extension [T](c: Flow[(Header | NoHeader, CsvFlow[T])]) private def rows: Flow[T] = csvTestExtensions.dropHeader(c)
 
   private def rootCauseOf(e: Throwable): Throwable =
     e shouldBe a[ox.channels.ChannelClosedException.Error]
@@ -153,7 +154,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     // one pass, consumed through a fork: mapPar moves the work off this thread but joins before the stage ends
     val got = supervised:
       ox.timeout(10.seconds):
-        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).onData(_.mapPar(4)(identity)).dropHeader.runToList()
+        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).rows.mapPar(4)(identity).runToList()
     got shouldBe expected
 
   it should "fail when the source is malformed, as the header is read" in:
@@ -161,7 +162,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     // rather than at the call that built it
     val parsed = Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person])
     intercept[CsvException.MalformedCsvException] {
-      parsed.dropHeader.runToList()
+      parsed.rows.runToList()
     }.detail should include("EOF reached before encapsulated token finished")
 
   /** A parse is scope-bound, but consuming it inside a flow of one's own is not: the scope is opened and closed within the lambda, and

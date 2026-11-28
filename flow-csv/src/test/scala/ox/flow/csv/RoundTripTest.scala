@@ -1,6 +1,7 @@
 package ox.flow.csv
 
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 import ox.flow.csv.codec.default.missingDataFallback.given
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers

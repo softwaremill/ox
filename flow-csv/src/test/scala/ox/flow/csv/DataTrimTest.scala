@@ -5,6 +5,7 @@ import org.scalatest.wordspec.AnyWordSpec
 import ox.Ox
 import ox.supervised
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.format.Format
 import ox.flow.csv.format.MaybeHeadedParser
@@ -15,6 +16,7 @@ class DataTrimTest extends AnyWordSpec with Matchers:
   import ox.flow.csv.codec.default.missingDataFallback.given
 
   import ox.flow.csv.*
+  import ox.flow.csv.csvTestExtensions.*
 
   private def parse[T](format: MaybeHeadedParser[T], text: String) =
     supervised(format.parseData(Flow.fromValues(text)).dropHeader.runToList())

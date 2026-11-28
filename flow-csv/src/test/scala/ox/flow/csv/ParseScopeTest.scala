@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
 import ox.flow.csv.format.{CsvFlow, Format}

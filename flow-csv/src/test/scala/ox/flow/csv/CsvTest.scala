@@ -3,6 +3,7 @@ package ox.flow.csv
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
 import ox.flow.csv.format.Format

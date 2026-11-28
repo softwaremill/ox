@@ -60,8 +60,9 @@ type HeaderlessPrinter[T] = PrinterFormat[Flow[T]]
 /** A [[Header]] or [[NoHeader]], then zero or more [[T]].
  *
  * @note
- *   An empty source has no first record and so no header: the result is `(NoHeader, Flow.empty)`. A header is optional here, so that is
- *   not a failure - unlike [[HeadedParser]].
+ *   An empty source has no first record and so nothing to carry a header beside: the parse is an empty flow, for this shape as for
+ *   every other. [[NoHeader]] is therefore reachable only from a non-empty source whose first record is data, and `(NoHeader,
+ *   Flow.empty)` never occurs.
  * */
 type MaybeHeadedPrinter[T] = PrinterFormat[(Header | NoHeader, Flow[T])]
 type MaybeHeadedParser[T] = ParserFormat[Flow[(Header | NoHeader, CsvFlow[T])]]
@@ -69,8 +70,9 @@ type MaybeHeadedParser[T] = ParserFormat[Flow[(Header | NoHeader, CsvFlow[T])]]
 /** A [[Header]], then zero or more [[T]].
  *
  * @note
- *   The header is in the type, so there is no shape without one: this format reads the first row as the header, and an empty source
- *   is a [[CsvException.FormatViolationException.MissingHeader]] rather than an empty stream.
+ *   The header is in the type, so there is no shape without one: this format reads the first row as the header. An empty source is an
+ *   empty flow rather than a failure - there is no record to be missing a header from; [[CsvException.FormatViolationException.MissingHeader]]
+ *   is for a non-empty source whose first record cannot be read as one.
  * */
 type HeadedPrinter[T] = PrinterFormat[(Header, Flow[T])]
 
@@ -86,7 +88,7 @@ type HeaderlessCommented[T] = Flow[T | Comment]
  *
  * @note
  *   As [[HeadedParser]], the header is in the type: the first row is read as one, [[CommentedHeader]] where comments preceded it,
- *   and an empty source is a [[CsvException.FormatViolationException.MissingHeader]].
+ *   and an empty source is an empty flow.
  * */
 type HeadedCommentedPrinter[T] = (Header | CommentedHeader, Flow[T | Comment])
 type HeadedCommentedParser[T] = Flow[(Header | CommentedHeader, CsvFlow[T | Comment])]
@@ -95,7 +97,7 @@ type HeadedCommentedParser[T] = Flow[(Header | CommentedHeader, CsvFlow[T | Comm
  * trailing comments.
  *
  * @note
- *   As [[MaybeHeadedParser]], an empty source yields `(NoHeader, Flow.empty)`.
+ *   As [[MaybeHeadedParser]], an empty source yields an empty flow.
  * */
 type MaybeHeadedCommentedPrinter[T] = (Header | CommentedHeader | NoHeader, Flow[T | Comment])
 type MaybeHeadedCommentedParser[T] =
@@ -739,10 +741,11 @@ object Format:
   ) extends HeadedParser[T] with HeadedPrinter[T]:
 
     /** The first record is the header, always - it is never tried as data first. A header is in the result type, so there is no shape
-      * this can return without one: an empty source is [[CsvException.FormatViolationException.MissingHeader]], not an empty stream.
+      * this can return without one.
       *
-      * @throws CsvException.FormatViolationException.MissingHeader
-      *   if the source is empty, so that no header could be read
+      * An empty source is an empty flow, not a failure: with no record there is nothing to carry a header beside, which is the same
+      * answer every other shape gives. The `getOrElse` below is therefore unreachable - this shape's first-record callback always
+      * answers `Some` - and stands only to keep the match total.
       */
     def parseData(data: Flow[String]): Flow[(Header, CsvFlow[T])] =
       splitFirstRecord(format, data) { firstRow =>
