@@ -5,7 +5,8 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.csvTestExtensions.*
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.format.Format
+import ox.flow.csv.codec.default.nullFallback.given
+import ox.flow.csv.format.{Format, HeaderlessParser, MaybeHeadedParser}
 
 /** An empty source has no first record, so there is nothing to carry a header beside: the parse is an empty flow, whatever shape the
   * format has. That makes the answer the same across formats - a forced header does not turn an empty file into a failure - and it
@@ -14,14 +15,39 @@ import ox.flow.csv.format.Format
 class EmptySourceTest extends AnyFlatSpec with Matchers:
   private case class Row(a: String, b: String)
 
-  "an optional-header format" should "yield an empty flow for a source with no elements" in:
-    Flow.fromValues[String]().parseCsv(Format.Default[Row]).runToList() shouldBe empty
+  /** The two ways a source can be empty: no element at all, and one element of empty text. */
+  private def noElements = Flow.fromValues[String]()
+  private def emptyText = Flow.fromValues("")
 
-  it should "yield an empty flow for a source of empty text" in:
-    Flow.fromValues("").parseCsv(Format.Default[Row]).runToList() shouldBe empty
+  // Each of these reads the first record as a header where the format admits one, so the pair is what an empty source would have had
+  // to produce if it produced anything.
+  private def maybeHeaded: Seq[(String, MaybeHeadedParser[Row])] =
+    Seq("Default" -> Format.Default[Row], "Rfc4180" -> Format.Rfc4180[Row], "Excel" -> Format.Excel[Row], "Tdf" -> Format.Tdf[Row])
 
-  it should "still yield a pair once there is a record" in:
-    Flow.fromValues("a,b\r\n").parseCsv(Format.Default[Row]).runToList() should have size 1
+  // No header either side, so the parse is the rows alone rather than a pair - empty all the same.
+  private def headerless: Seq[(String, HeaderlessParser[Row])] =
+    Seq(
+      "MySql" -> Format.MySql[Row],
+      "Oracle" -> Format.Oracle[Row],
+      "PostgreSqlCsv" -> Format.PostgreSqlCsv[Row],
+      "InformixUnload" -> Format.InformixUnload[Row]
+    )
 
-  "an empty source" should "give no rows either" in:
-    Flow.fromValues[String]().parseCsv(Format.Default[Row]).dropHeader.runToList() shouldBe empty
+  for (name, fmt) <- maybeHeaded do
+    s"$name, which may read a header" should "yield an empty flow for a source with no elements" in:
+      noElements.parseCsv(fmt).runToList() shouldBe empty
+
+    it should "yield an empty flow for a source of empty text" in:
+      emptyText.parseCsv(fmt).runToList() shouldBe empty
+
+    it should "give no rows either, for either kind of empty source" in:
+      noElements.parseCsv(fmt).dropHeader.runToList() shouldBe empty
+      emptyText.parseCsv(fmt).dropHeader.runToList() shouldBe empty
+
+    it should "still yield a pair once there is a record" in:
+      noElements.concat(Flow.fromValues("a,b\r\n")).parseCsv(fmt).runToList() should have size 1
+
+  for (name, fmt) <- headerless do
+    s"$name, which reads no header" should "yield an empty flow for either kind of empty source" in:
+      noElements.parseCsv(fmt).runToList() shouldBe empty
+      emptyText.parseCsv(fmt).runToList() shouldBe empty
