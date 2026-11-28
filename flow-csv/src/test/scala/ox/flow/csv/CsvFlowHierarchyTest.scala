@@ -3,6 +3,7 @@ package ox.flow.csv
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
+import ox.flow.csv.csvTestExtensions.*
 
 /** The four types are one backing narrowed along two axes; these pin that the narrowings really are subtypes, and that an operation
   * declared on a narrower one keeps that narrowing through a pipeline.
@@ -19,22 +20,23 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
     val a: AnyCsvFlow[Row] = ph
     List(p, h, a) should have size 3
 
-  it should "keep both narrowings through mapData and onData" in:
+  // One transform per type, each returning the type it was called on - so a narrowing survives a pipeline rather than widening on
+  // the first call. That is what the @targetName-ed overloads buy.
+  it should "keep both narrowings through transform" in:
     val ph: PlainHeadedCsvFlow[Row] = PlainHeadedCsvFlow(header, rows)
-    val mapped: PlainHeadedCsvFlow[String] = ph.mapData(_.a)
-    val transformed: PlainHeadedCsvFlow[String] = mapped.onData(_.map(_.toUpperCase))
-    transformed.toFlow.runToList() shouldBe List(header, "X1", "X2")
+    val transformed: PlainHeadedCsvFlow[Row] = ph.transform((h, rs) => (h, rs.map(r => Row(r.a.toUpperCase, r.b))))
+    transformed.toFlow.runToList() shouldBe List(header, Row("X1", "y1"), Row("X2", "y2"))
 
-  "a plain flow" should "keep its narrowing, and carry no header when built without one" in:
+  "a plain flow" should "keep its narrowing through transform, and carry no header when built without one" in:
     val p: PlainCsvFlow[Row] = PlainCsvFlow(rows)
-    val mapped: PlainCsvFlow[String] = p.mapData(_.b)
-    mapped.toFlow.runToList() shouldBe List("y1", "y2")
+    val transformed: PlainCsvFlow[Row] = p.transform((h, rs) => (h, rs.take(1)))
+    transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
     p.takeHeader.runToList() shouldBe List(NoHeader)
 
   "a headed flow" should "keep its narrowing and admit comments" in:
     val h: HeadedCsvFlow[Row] = HeadedCsvFlow(Seq(Comment("note")), header, rows)
-    val mapped: HeadedCsvFlow[String] = h.mapData(_.a)
-    mapped.toFlow.runToList() shouldBe List(Comment("note"), header, "x1", "x2")
+    val transformed: HeadedCsvFlow[Row] = h.transform((hd, rs) => (hd, rs.take(1)))
+    transformed.toFlow.runToList() shouldBe List(Comment("note"), header, Row("x1", "y1"))
 
   "fromFlowFiltered" should "read a leading header, and tolerate one that is absent" in:
     PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(header)

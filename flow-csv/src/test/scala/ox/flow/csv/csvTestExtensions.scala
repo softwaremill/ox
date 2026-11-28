@@ -2,12 +2,27 @@ package ox.flow.csv
 
 import ox.flow.Flow
 
-/** One name the tests reach for that the hierarchy does not provide under that meaning.
+/** The projections the tests read a parse with, over the two operations the API carries.
   *
-  * A parse is a [[PlainCsvFlow]] and carries `dropHeader`, `takeHeader` and `onData` already, so those are used directly. Only
-  * `toFlow` differs: the hierarchy's flattens the header in with the rows, in file order, while the tests mean the rows alone.
+  * `transform` and `toFlow` are the whole of what a [[PlainCsvFlow]] offers, so these are defined in terms of them. `transform` is
+  * endo, so the row type cannot change through it - a test that needs a different row type goes out through `toFlow` and builds a new
+  * flow from what comes back.
   */
 object csvTestExtensions:
   extension [T](c: PlainCsvFlow[T])
-    /** The data rows alone - the hierarchy's `toFlow` keeps the header, which these tests do not want. */
-    def rowsOnly: Flow[T] = c.dropHeader
+    /** The data rows alone, whatever the first record turned out to be. */
+    def dropHeader: Flow[T] = c.toFlow.collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }
+
+    /** Every row, flattened - the same as [[dropHeader]], named for what some tests mean by it. */
+    def rowsOnly: Flow[T] = dropHeader
+
+    /** The header, with the rows drained so the parse still advances.
+      *
+      * Neither `transform` nor `toFlow` can carry this: `transform` is endo in the row type, so a header cannot be put among the
+      * rows, and `toFlow` emits nothing where there is no header, so it cannot tell a headerless stream from one whose header was
+      * dropped. The backing is read directly instead, which these tests may do and callers outside the module may not.
+      */
+    def takeHeader: Flow[Header | NoHeader] = plainBackingOf(c).map((h, rows) => { rows.runDrain(); h })
+
+    /** Applies `f` to the rows, in place, keeping the row type. */
+    def onData(f: Flow[T] => Flow[T]): PlainCsvFlow[T] = c.transform((h, rows) => (h, f(rows)))

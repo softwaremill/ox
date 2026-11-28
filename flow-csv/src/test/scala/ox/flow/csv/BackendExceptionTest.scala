@@ -1,5 +1,7 @@
 package ox.flow.csv
 
+import java.util.concurrent.atomic.AtomicReference
+
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
@@ -137,18 +139,19 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     * is still free is anything built around consuming it, which is what the wrapper tests below pin.
     */
   it should "be a single pass within one element, not a re-runnable description" in:
-    val sizes = Flow
+    val sizes = AtomicReference[(Int, Int)]((-1, -1))
+    Flow
       .fromValues(manyRows)
       .parseCsv(Format.Rfc4180[Person])
       .onData: rows =>
         val first = rows.runToList().size
         // the same parse again: the records are gone, so this is not the data over
-        Flow.fromValues((first, rows.runToList().size))
+        sizes.set((first, rows.runToList().size))
+        Flow.empty
       .dropHeader
-      .runToList()
-      .head
-    sizes._1 shouldBe 200
-    sizes._2 should not be 200
+      .runDrain()
+    sizes.get()._1 shouldBe 200
+    sizes.get()._2 should not be 200
 
   it should "feed a concurrent consumer within the element" in:
     val expected = (1 to 200).map(i => Person(s"n$i", i)).toList
