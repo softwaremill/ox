@@ -17,37 +17,6 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** The rows of a parse, drawn from the parse that produced them and so valid only while the element carrying them is being handled.
-  *
-  * It is deliberately inert: it has no upper bound and no public way back to a [[Flow]], so a value held past its element can do
-  * nothing rather than silently yield a truncated prefix. [[CsvFlow.transform]] is the way to work with the rows, and
-  * [[CsvFlow.unfold]] the marked escape for everything it does not cover.
-  */
-opaque type CsvFlow[+T] = Flow[T]
-
-object CsvFlow:
-  private[csv] def apply[T](f: Flow[T]): CsvFlow[T] = f
-
-  extension [T](c: CsvFlow[T])
-    private[csv] def underlying: Flow[T] = c
-
-    /** Works with the rows as an ordinary [[Flow]]. The callback runs where the rows are live, and what it returns is wrapped straight
-      * back up, so nothing runnable leaves the chain.
-      *
-      * @note
-      *   The flow handed to the callback is valid only for the duration of the call: do not let it outlive one, by stashing it or by
-      *   handing it to a fork that is not joined before the callback returns.
-      */
-    def transform[U](f: Flow[T] => Flow[U]): CsvFlow[U] = f(c)
-
-    /** The rows as a plain [[Flow]], valid only inside the scope that is handling the element carrying them.
-      *
-      * The `using Ox` is evidence that some scope is in context, not that it is the right one: running the result after the element
-      * has been handled yields a silently truncated prefix. Prefer [[transform]], which cannot be got wrong this way.
-      */
-    def unfold(using Ox): Flow[T] = c
-end CsvFlow
-
 /** Zero or more [[T]], with no header either side of the parse.
  *
  * Nothing is read ahead of the rows, so a parse of this shape starts nothing that has to outlive it: it needs no scope, and parser and
@@ -672,7 +641,7 @@ object Format:
             case h: Header => Some(h)
             case _         => None
         }.map: (header, rows) =>
-          (header.getOrElse(ox.flow.csv.NoHeader), CsvFlow(rows.map(rowDecoder.decodeRow)))
+          (header.getOrElse(ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
 
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
@@ -685,7 +654,7 @@ object Format:
             val headerRow = header match
               case h: Header => Flow.fromValues(IArray.from[String | Null](h.names))
               case _         => Flow.empty[IArray[String | Null]]
-            headerRow.concat(rows.underlying.map(rowEncoder.encodeRow)).runToEmit(emit)
+            headerRow.concat(rows.map(rowEncoder.encodeRow)).runToEmit(emit)
       )
   end OptionalHeaderFormat
 
@@ -769,7 +738,7 @@ object Format:
         }.map: (header, rows) =>
           (
             header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()),
-            CsvFlow(rows.map(rowDecoder.decodeRow))
+            rows.map(rowDecoder.decodeRow)
           )
 
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. As for the
@@ -782,7 +751,7 @@ object Format:
           ox.flow.csv.plainHeadedBackingOf(data).runForeach: (header, rows) =>
             Flow
               .fromValues(IArray.from[String | Null](header.names))
-              .concat(rows.underlying.map(rowEncoder.encodeRow))
+              .concat(rows.map(rowEncoder.encodeRow))
               .runToEmit(emit)
       )
   end ForcedHeaderFormat

@@ -7,7 +7,7 @@ import ox.flow.csv.csvTestExtensions.*
 import ox.flow.FlowEmit
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.format.{CsvFlow, Format}
+import ox.flow.csv.format.Format
 
 import scala.concurrent.duration.*
 

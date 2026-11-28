@@ -8,7 +8,7 @@ import ox.flow.Flow
 import ox.flow.csv.csvTestExtensions.*
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.format.{CsvFlow, Format}
+import ox.flow.csv.format.Format
 
 /** The rows of a parse draw from the parse that produced them, so they are valid only while the element carrying them is being
   * handled. These pin
