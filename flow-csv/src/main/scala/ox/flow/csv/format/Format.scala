@@ -3,7 +3,7 @@ package ox.flow.csv.format
 import org.apache.commons.csv.CSVFormat.Builder as ApacheCSVBuilder
 import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVException, CSVFormat as ApacheCSVFormat, CSVRecord as ApacheCSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
-import ox.flow.csv.{CsvFlow, Comment, CommentedHeader, Header, HeadedCsvFlow, NoHeader, PlainCsvFlow, PlainHeadedCsvFlow}
+import ox.flow.csv.{CsvFlow, Comment, CommentedHeader, Header, HeaderLike, HeadedCsvFlow, PlainCsvFlow, PlainHeadedCsvFlow}
 import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
 import ox.flow.csv.format.internal.macros
 import ox.flow.csv.internal.ChannelReader
@@ -68,7 +68,7 @@ type HeadedCommentedParser[T] = HeadedCsvFlow[T]
  * @note
  *   As [[MaybeHeadedParser]], an empty source yields an empty flow.
  * */
-type MaybeHeadedCommentedPrinter[T] = (Header | CommentedHeader | NoHeader, Flow[T | Comment])
+type MaybeHeadedCommentedPrinter[T] = (Option[HeaderLike], Flow[T | Comment])
 type MaybeHeadedCommentedParser[T] = CsvFlow[T]
 
 sealed trait ParserFormat[+Repr]:
@@ -641,7 +641,7 @@ object Format:
             case h: Header => Some(h)
             case _         => None
         }.map: (header, rows) =>
-          (header.getOrElse[Header | NoHeader](ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
+          (header, rows.map(rowDecoder.decodeRow))
 
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
@@ -651,9 +651,8 @@ object Format:
         format,
         Flow.usingEmit: emit =>
           ox.flow.csv.PlainCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
-            val headerRow = header match
-              case h: Header => Flow.fromValues(IArray.from[String | Null](h.names))
-              case _         => Flow.empty[IArray[String | Null]]
+            val headerRow =
+              header.fold(Flow.empty[IArray[String | Null]])(h => Flow.fromValues(IArray.from[String | Null](h.names)))
             headerRow.concat(rows.map(rowEncoder.encodeRow)).runToEmit(emit)
       )
   end OptionalHeaderFormat
@@ -737,7 +736,7 @@ object Format:
           Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
         }.map: (header, rows) =>
           (
-            header.getOrElse(throw CsvException.FormatViolationException.MissingHeader()),
+            Some(header.getOrElse(throw CsvException.FormatViolationException.MissingHeader())),
             rows.map(rowDecoder.decodeRow)
           )
 
@@ -750,7 +749,7 @@ object Format:
         Flow.usingEmit: emit =>
           ox.flow.csv.PlainHeadedCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
             Flow
-              .fromValues(IArray.from[String | Null](header.names))
+              .fromValues(IArray.from[String | Null](header.value.names))
               .concat(rows.map(rowEncoder.encodeRow))
               .runToEmit(emit)
       )

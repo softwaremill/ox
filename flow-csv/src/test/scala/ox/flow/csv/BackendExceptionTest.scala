@@ -195,7 +195,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     val all: Flow[Header | Person] =
       Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person]).toFlow
 
-    all.runToList() shouldBe List(Header("name", "age"), Person("ann", 31))
+    all.runToList() shouldBe List(Header(Seq("name", "age")), Person("ann", 31))
 
   "print" should "propagate a failure of the printed flow unwrapped" in:
     val e = intercept[Boom]:

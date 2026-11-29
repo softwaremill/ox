@@ -10,7 +10,7 @@ import ox.flow.csv.csvTestExtensions.*
   */
 class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
   private case class Row(a: String, b: String)
-  private val header = Header("a", "b")
+  private val header = Header(Seq("a", "b"))
   private val rows = Flow.fromValues(Row("x1", "y1"), Row("x2", "y2"))
 
   "a plain headed flow" should "widen to both of its supertypes, and to the top" in:
@@ -31,7 +31,7 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
     val p: PlainCsvFlow[Row] = PlainCsvFlow(rows)
     val transformed: PlainCsvFlow[Row] = p.transform((h, rs) => (h, rs.take(1)))
     transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
-    p.takeHeader.runToList() shouldBe List(NoHeader)
+    p.takeHeader.runToList() shouldBe List(None)
 
   "a headed flow" should "keep its narrowing and admit comments" in:
     val h: HeadedCsvFlow[Row] = HeadedCsvFlow(Seq(Comment("note")), header, rows)
@@ -39,8 +39,8 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
     transformed.toFlow.runToList() shouldBe List(Comment("note"), header, Row("x1", "y1"))
 
   "fromFlowFiltered" should "read a leading header, and tolerate one that is absent" in:
-    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(header)
-    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](Row("x", "y"))).takeHeader.runToList() shouldBe List(NoHeader)
+    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(Some(header))
+    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](Row("x", "y"))).takeHeader.runToList() shouldBe List(None)
 
   "unsafeFromFlow" should "reject a first element that is not a header" in:
     intercept[CsvException.FormatViolationException.MissingHeader]:

@@ -22,7 +22,7 @@ object csvTestExtensions:
       * rows, and `toFlow` emits nothing where there is no header, so it cannot tell a headerless stream from one whose header was
       * dropped. The backing is read directly instead, which these tests may do and callers outside the module may not.
       */
-    def takeHeader: Flow[Header | NoHeader] = PlainCsvFlow.unsafeValue(c).map((h, rows) => { rows.runDrain(); h })
+    def takeHeader: Flow[Option[Header]] = PlainCsvFlow.unsafeValue(c).map((h, rows) => { rows.runDrain(); h })
 
     /** Applies `f` to the rows, in place, keeping the row type. */
     def onData(f: Flow[T] => Flow[T]): PlainCsvFlow[T] = c.transform((h, rows) => (h, f(rows)))

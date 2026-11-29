@@ -36,7 +36,7 @@ object HeaderMode:
   /** The first record is the header, even where it would have parsed as data - the shape `ForceHeader` parses to. */
   final class ForceHeader[T] private () extends HeaderMode[T, Header]:
     def decode(cells: IArray[String | Null], decodeRow: IArray[String | Null] => T, fieldNames: Seq[String]): Header =
-      Header(cells.map(c => if c == null then "" else c.nn).padTo(fieldNames.size, "").take(fieldNames.size)*)
+      Header(cells.map(c => if c == null then "" else c.nn).padTo(fieldNames.size, "").take(fieldNames.size).toSeq)
 
   object ForceHeader:
     given [T] => ForceHeader[T] = ForceHeader[T]()

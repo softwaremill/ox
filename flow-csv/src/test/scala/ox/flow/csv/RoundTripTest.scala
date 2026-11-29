@@ -36,7 +36,7 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
     back shouldBe List(Row("a", "b"), Row("c", "d"))
   it should "build a headed stream from a flow of rows" in:
     val fmt = Format.Rfc4180[Row]
-    val csv = Flow.fromValues(Row("a", "b"), Row("c", "d")).prependHeader(Header("x", "y"))
+    val csv = Flow.fromValues(Row("a", "b"), Row("c", "d")).prependHeader(Header(Seq("x", "y")))
     val text = fmt.writeData(csv).runToList().mkString
     info(s"written: ${text.replace("\r", "\\r").replace("\n", "\\n")}")
     text should startWith("x,y")

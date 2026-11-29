@@ -55,7 +55,7 @@ class ParseScopeTest extends AnyFlatSpec with Matchers:
 
   it should "be consumable after the header has been read" in:
     // takeHeader drains each element's rows, so the header comes out while the parse still advances
-    parsed.takeHeader.runToList().head shouldBe a[Row | Header | NoHeader]
+    parsed.takeHeader.runToList().head shouldBe a[Option[Header]]
 
   it should "be consumable through onData, which keeps the rows in place" in:
     parsed.onData(_.map(identity)).dropHeader.runToList() should have size expected
