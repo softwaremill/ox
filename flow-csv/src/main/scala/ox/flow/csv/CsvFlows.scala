@@ -15,17 +15,16 @@ import scala.annotation.targetName
   * outside it. [[AnyCsvFlow.toFlow]] is the way out, flattening in file order so `zipWithIndex` counts lines.
   */
 opaque type Transfomable[+T] = Flow[T]
-
-opaque type AnyCsvFlow[+T] >: Flow[Nothing] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
+opaque type AnyCsvFlow[+T]<:Transfomable[(Header | CommentedHeader | NoHeader, Flow[T | Comment])] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
 
 /** As [[AnyCsvFlow]], where a header is always there once the stream is non-empty. */
-opaque type HeadedCsvFlow[+T] >: Flow[Nothing] <: AnyCsvFlow[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
+opaque type HeadedCsvFlow[+T] <: AnyCsvFlow[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
 
 /** As [[AnyCsvFlow]], where no comment can occur: neither before the header nor among the rows. */
-opaque type PlainCsvFlow[+T] >: Flow[Nothing] <: AnyCsvFlow[T] = Flow[(Header | NoHeader, Flow[T])]
+opaque type PlainCsvFlow[+T] <: AnyCsvFlow[T] = Flow[(Header | NoHeader, Flow[T])]
 
 /** As [[HeadedCsvFlow]] and [[PlainCsvFlow]] together: a header always, and no comments either side. */
-opaque type PlainHeadedCsvFlow[+T] >: Flow[Nothing] <: PlainCsvFlow[T] & HeadedCsvFlow[T] = Flow[(Header, Flow[T])]
+opaque type PlainHeadedCsvFlow[+T] <: PlainCsvFlow[T] & HeadedCsvFlow[T] = Flow[(Header, Flow[T])]
 
 private[csv] def plainOf[T](b: Flow[(Header | NoHeader, Flow[T])]): PlainCsvFlow[T] = b
 private[csv] def plainHeadedOf[T](b: Flow[(Header, Flow[T])]): PlainHeadedCsvFlow[T] = b
