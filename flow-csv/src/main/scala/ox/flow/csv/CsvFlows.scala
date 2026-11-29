@@ -11,11 +11,11 @@ import scala.annotation.targetName
   * preserving through a pipeline.
   *
   * They are closed on purpose. A `Flow` subtype would inherit `buffer` and the rest and widen on the first call, and the element they
-  * carry is a pair whose rows are only valid while that element is being handled - see [[CsvFlow]], which keeps those rows inert
-  * outside it. [[AnyCsvFlow.toFlow]] is the way out, flattening in file order so `zipWithIndex` counts lines.
+  * carry is a pair whose rows are only valid while that element is being handled: opacity is what keeps that pair from being taken
+  * out and run later. [[AnyCsvFlow.transform]] works with it where it is live, and [[AnyCsvFlow.toFlow]] is the way out, flattening
+  * in file order so `zipWithIndex` counts lines.
   */
-opaque type Transfomable[+T] = Flow[T]
-opaque type AnyCsvFlow[+T]<:Transfomable[(Header | CommentedHeader | NoHeader, Flow[T | Comment])] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
+opaque type AnyCsvFlow[+T] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
 
 /** As [[AnyCsvFlow]], where a header is always there once the stream is non-empty. */
 opaque type HeadedCsvFlow[+T] <: AnyCsvFlow[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
