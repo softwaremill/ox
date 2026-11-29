@@ -3,7 +3,7 @@ package ox.flow.csv.format
 import org.apache.commons.csv.CSVFormat.Builder as ApacheCSVBuilder
 import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVException, CSVFormat as ApacheCSVFormat, CSVRecord as ApacheCSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
-import ox.flow.csv.{AnyCsvFlow, Comment, CommentedHeader, Header, HeadedCsvFlow, NoHeader, PlainCsvFlow, PlainHeadedCsvFlow}
+import ox.flow.csv.{CsvFlow, Comment, CommentedHeader, Header, HeadedCsvFlow, NoHeader, PlainCsvFlow, PlainHeadedCsvFlow}
 import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
 import ox.flow.csv.format.internal.macros
 import ox.flow.csv.internal.ChannelReader
@@ -69,7 +69,7 @@ type HeadedCommentedParser[T] = HeadedCsvFlow[T]
  *   As [[MaybeHeadedParser]], an empty source yields an empty flow.
  * */
 type MaybeHeadedCommentedPrinter[T] = (Header | CommentedHeader | NoHeader, Flow[T | Comment])
-type MaybeHeadedCommentedParser[T] = AnyCsvFlow[T]
+type MaybeHeadedCommentedParser[T] = CsvFlow[T]
 
 sealed trait ParserFormat[+Repr]:
   /** Parses `data` into this format's representation.
@@ -635,13 +635,13 @@ object Format:
       * and so no header: that is [[NoHeader]] with no rows, not a failure - a header is optional here.
       */
     def parseData(data: Flow[String]): PlainCsvFlow[T] =
-      ox.flow.csv.plainOf:
+      ox.flow.csv.PlainCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames) match
             case h: Header => Some(h)
             case _         => None
         }.map: (header, rows) =>
-          (header.getOrElse(ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
+          (header.getOrElse[Header | NoHeader](ox.flow.csv.NoHeader), rows.map(rowDecoder.decodeRow))
 
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
@@ -650,7 +650,7 @@ object Format:
       printRows(
         format,
         Flow.usingEmit: emit =>
-          ox.flow.csv.plainBackingOf(data).runForeach: (header, rows) =>
+          ox.flow.csv.PlainCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
             val headerRow = header match
               case h: Header => Flow.fromValues(IArray.from[String | Null](h.names))
               case _         => Flow.empty[IArray[String | Null]]
@@ -732,7 +732,7 @@ object Format:
       * answers `Some` - and stands only to keep the match total.
       */
     def parseData(data: Flow[String]): PlainHeadedCsvFlow[T] =
-      ox.flow.csv.plainHeadedOf:
+      ox.flow.csv.PlainHeadedCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
         }.map: (header, rows) =>
@@ -748,7 +748,7 @@ object Format:
       printRows(
         format,
         Flow.usingEmit: emit =>
-          ox.flow.csv.plainHeadedBackingOf(data).runForeach: (header, rows) =>
+          ox.flow.csv.PlainHeadedCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
             Flow
               .fromValues(IArray.from[String | Null](header.names))
               .concat(rows.map(rowEncoder.encodeRow))

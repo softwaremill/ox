@@ -17,7 +17,7 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
     val ph: PlainHeadedCsvFlow[Row] = PlainHeadedCsvFlow(header, rows)
     val p: PlainCsvFlow[Row] = ph
     val h: HeadedCsvFlow[Row] = ph
-    val a: AnyCsvFlow[Row] = ph
+    val a: CsvFlow[Row] = ph
     List(p, h, a) should have size 3
 
   // One transform per type, each returning the type it was called on - so a narrowing survives a pipeline rather than widening on

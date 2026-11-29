@@ -12,37 +12,23 @@ import scala.annotation.targetName
   *
   * They are closed on purpose. A `Flow` subtype would inherit `buffer` and the rest and widen on the first call, and the element they
   * carry is a pair whose rows are only valid while that element is being handled: opacity is what keeps that pair from being taken
-  * out and run later. [[AnyCsvFlow.transform]] works with it where it is live, and [[AnyCsvFlow.toFlow]] is the way out, flattening
+  * out and run later. [[CsvFlow.transform]] works with it where it is live, and [[CsvFlow.toFlow]] is the way out, flattening
   * in file order so `zipWithIndex` counts lines.
   */
-opaque type AnyCsvFlow[+T] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
+opaque type CsvFlow[+T] = Flow[(Header | CommentedHeader | NoHeader, Flow[T | Comment])]
 
-/** As [[AnyCsvFlow]], where a header is always there once the stream is non-empty. */
-opaque type HeadedCsvFlow[+T] <: AnyCsvFlow[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
+/** As [[CsvFlow]], where a header is always there once the stream is non-empty. */
+opaque type HeadedCsvFlow[+T] <: CsvFlow[T] = Flow[(Header | CommentedHeader, Flow[T | Comment])]
 
-/** As [[AnyCsvFlow]], where no comment can occur: neither before the header nor among the rows. */
-opaque type PlainCsvFlow[+T] <: AnyCsvFlow[T] = Flow[(Header | NoHeader, Flow[T])]
+/** As [[CsvFlow]], where no comment can occur: neither before the header nor among the rows. */
+opaque type PlainCsvFlow[+T] <: CsvFlow[T] = Flow[(Header | NoHeader, Flow[T])]
 
 /** As [[HeadedCsvFlow]] and [[PlainCsvFlow]] together: a header always, and no comments either side. */
 opaque type PlainHeadedCsvFlow[+T] <: PlainCsvFlow[T] & HeadedCsvFlow[T] = Flow[(Header, Flow[T])]
 
-private[csv] def plainOf[T](b: Flow[(Header | NoHeader, Flow[T])]): PlainCsvFlow[T] = b
-private[csv] def plainHeadedOf[T](b: Flow[(Header, Flow[T])]): PlainHeadedCsvFlow[T] = b
-
-/** The backing of an [[AnyCsvFlow]].
-  *
-  * The rows it carries are only valid while the element carrying them is being handled - see [[AnyCsvFlow.onData]]. Anything added
-  * here that hands them out, or defers consuming them past the element's callback, reopens that hazard; the header beside them is an
-  * ordinary value and is free of it.
-  */
-
-/** As [[backingOf]], at the narrower types: each knows more about its header, and that is what a printer of that shape needs. */
-private[csv] def plainBackingOf[T](c: PlainCsvFlow[T]): Flow[(Header | NoHeader, Flow[T])] = c
-private[csv] def plainHeadedBackingOf[T](c: PlainHeadedCsvFlow[T]): Flow[(Header, Flow[T])] = c
-
-object AnyCsvFlow:
+object CsvFlow:
   /** A header of any kind, then the data rows, which may carry comments of their own. */
-  def apply[T](header: Header | CommentedHeader | NoHeader, rows: Flow[T | Comment]): AnyCsvFlow[T] =
+  def apply[T](header: Header | CommentedHeader | NoHeader, rows: Flow[T | Comment]): CsvFlow[T] =
     Flow.fromValues((header, rows))
 
 object HeadedCsvFlow:
@@ -75,6 +61,15 @@ object PlainCsvFlow:
       val rows = (if header.isDefined then f.drop(1) else f).collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }
       emit((header.getOrElse(NoHeader), rows))
 
+  /** The backing, for code in this module that builds or reads one from another file - the formats, which parse into this shape and
+    * print from it.
+    *
+    * The rows a pair carries are only valid while that pair is being handled, so whatever uses these must consume them there rather
+    * than hand them out or defer them past the element. The header beside them is an ordinary value and is free of that.
+    */
+  private[csv] def wrap[T](b: Flow[(Header | NoHeader, Flow[T])]): PlainCsvFlow[T] = b
+  private[csv] def unsafeValue[T](c: PlainCsvFlow[T]): Flow[(Header | NoHeader, Flow[T])] = c
+
 object PlainHeadedCsvFlow:
   /** A header, then the data rows. */
   def apply[T](header: Header, rows: Flow[T]): PlainHeadedCsvFlow[T] = Flow.fromValues((header, rows))
@@ -98,14 +93,18 @@ object PlainHeadedCsvFlow:
           emit((h, f.drop(1).collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }))
         case Some(_) => throw CsvException.FormatViolationException.MissingHeader()
 
-extension [T](c: AnyCsvFlow[T])
+  /** As [[PlainCsvFlow.wrap]] and [[PlainCsvFlow.unsafeValue]], at this shape - the header is always there. */
+  private[csv] def wrap[T](b: Flow[(Header, Flow[T])]): PlainHeadedCsvFlow[T] = b
+  private[csv] def unsafeValue[T](c: PlainHeadedCsvFlow[T]): Flow[(Header, Flow[T])] = c
+
+extension [T](c: CsvFlow[T])
   /** Rewrites each pair - its header, its rows, or both - keeping the type it was called on.
     *
     * @note
     *   The rows are only valid while the pair carrying them is being handled, so `f` should return them transformed rather than let
     *   them out. Running them after `f` has returned finds the parse already torn down.
     */
-  def transform(f: ((Header | CommentedHeader | NoHeader, Flow[T | Comment])) => (Header | CommentedHeader | NoHeader, Flow[T | Comment])): AnyCsvFlow[T] =
+  def transform(f: ((Header | CommentedHeader | NoHeader, Flow[T | Comment])) => (Header | CommentedHeader | NoHeader, Flow[T | Comment])): CsvFlow[T] =
     c.map(f)
 
   /** The comments before the header, then the header, then the data rows - the file's own order, so `zipWithIndex` counts lines. */
@@ -120,12 +119,12 @@ extension [T](c: AnyCsvFlow[T])
 end extension
 
 extension [T](c: HeadedCsvFlow[T])
-  /** As [[AnyCsvFlow.transform]], keeping the header's presence in the type. */
+  /** As [[CsvFlow.transform]], keeping the header's presence in the type. */
   @targetName("transformHeaded")
   def transform(f: ((Header | CommentedHeader, Flow[T | Comment])) => (Header | CommentedHeader, Flow[T | Comment])): HeadedCsvFlow[T] =
     c.map(f)
 
-  /** As [[AnyCsvFlow.toFlow]], and there is always a header to come first, so none of the cases is empty. */
+  /** As [[CsvFlow.toFlow]], and there is always a header to come first, so none of the cases is empty. */
   @targetName("toFlowHeaded")
   def toFlow: Flow[Comment | Header | T] =
     c
@@ -137,7 +136,7 @@ extension [T](c: HeadedCsvFlow[T])
 end extension
 
 extension [T](c: PlainCsvFlow[T])
-  /** As [[AnyCsvFlow.transform]], over a stream that carries no comments. */
+  /** As [[CsvFlow.transform]], over a stream that carries no comments. */
   @targetName("transformPlain")
   def transform(f: ((Header | NoHeader, Flow[T])) => (Header | NoHeader, Flow[T])): PlainCsvFlow[T] =
     c.map(f)
@@ -152,7 +151,7 @@ extension [T](c: PlainCsvFlow[T])
 end extension
 
 extension [T](c: PlainHeadedCsvFlow[T])
-  /** As [[AnyCsvFlow.transform]], keeping both narrowings. */
+  /** As [[CsvFlow.transform]], keeping both narrowings. */
   @targetName("transformPlainHeaded")
   def transform(f: ((Header, Flow[T])) => (Header, Flow[T])): PlainHeadedCsvFlow[T] =
     c.map(f)
