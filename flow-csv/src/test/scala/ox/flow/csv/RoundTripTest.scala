@@ -29,21 +29,21 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
   "a header format" should "round-trip data rows" in:
     val fmt = Format.Rfc4180[Row]
     val rows = Flow.fromValues(Row("a", "b"), Row("c", "d"))
-    val text = fmt.writeData(rows.withoutHeader).runToList().mkString
+    val text = fmt.writeData(rows.toCsvFlow).runToList().mkString
     info(s"""written: ${text.replace("\r", "\\r").replace("\n", "\\n")}""")
     val back = ox.supervised(fmt.parseData(Flow.fromValues(text)).dropHeader.runToList())
     info(s"parsed: $back")
     back shouldBe List(Row("a", "b"), Row("c", "d"))
   it should "build a headed stream from a flow of rows" in:
     val fmt = Format.Rfc4180[Row]
-    val csv = Flow.fromValues(Row("a", "b"), Row("c", "d")).prependHeader(Header(Seq("x", "y")))
+    val csv = CsvFlow(Header(Seq("x", "y")), Flow.fromValues(Row("a", "b"), Row("c", "d")))
     val text = fmt.writeData(csv).runToList().mkString
     info(s"written: ${text.replace("\r", "\\r").replace("\n", "\\n")}")
     text should startWith("x,y")
 
   it should "build a headerless stream from a flow of rows" in:
     val fmt = Format.Rfc4180[Row]
-    val text = fmt.writeData(Flow.fromValues(Row("a", "b")).withoutHeader).runToList().mkString
+    val text = fmt.writeData(Flow.fromValues(Row("a", "b")).toCsvFlow).runToList().mkString
     text should startWith("a,b")
 
 end RoundTripTest

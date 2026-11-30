@@ -28,7 +28,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   import ox.flow.csv.*
 
   /** The data rows alone, dropping whatever the first record turned out to be. */
-  extension [T](c: PlainCsvFlow[T]) private def rows: Flow[T] = c.dropHeader
+  extension [T](c: HeadedOptCsvFlow[T]) private def rows: Flow[T] = c.dropHeader
 
   private def rootCauseOf(e: Throwable): Throwable =
     e shouldBe a[ox.channels.ChannelClosedException.Error]
@@ -200,7 +200,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   "print" should "propagate a failure of the printed flow unwrapped" in:
     val e = intercept[Boom]:
       val rows = Flow.fromValues(Person("ann", 31)).concat(Flow.failed(Boom("upstream")))
-      rows.withoutHeader.printCsv(Format.Rfc4180[Person]).runToList()
+      rows.toCsvFlow.printCsv(Format.Rfc4180[Person]).runToList()
     e.msg shouldBe "upstream"
 
 end BackendExceptionTest

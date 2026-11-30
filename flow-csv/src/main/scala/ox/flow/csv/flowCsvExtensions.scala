@@ -56,17 +56,6 @@ extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writ
   */
 extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parseData(f)
 
-/** Reads this flow of rows as the data of a CSV stream headed by `header`.
-  *
-  * {{{
-  * import ox.flow.csv.*
-  * Flow.fromValues(Person("ann", 31)).prependHeader(Header("name", "age")).print(Format.Rfc4180[Person])
-  * }}}
-  */
 extension [T](rows: Flow[T])
-  /** The rows under `header`, ready to print: a header is always there, and no comment can occur either side. */
-  def prependHeader(header: Header): PlainHeadedCsvFlow[T] = CsvFlow(header, rows)
-
-  /** The rows with no header, ready to print. The counterpart of [[prependHeader]] for a format whose header is optional. */
-  def withoutHeader: DataCsvFlow[T] = CsvFlow(rows)
+  def toCsvFlow: CsvFlow[T] = CsvFlow(rows)
 

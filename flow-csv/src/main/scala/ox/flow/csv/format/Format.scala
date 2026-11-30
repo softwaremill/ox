@@ -3,7 +3,7 @@ package ox.flow.csv.format
 import org.apache.commons.csv.CSVFormat.Builder as ApacheCSVBuilder
 import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVException, CSVFormat as ApacheCSVFormat, CSVRecord as ApacheCSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
-import ox.flow.csv.{CsvFlow, Comment, CommentedHeader, Header, HeaderLike, HeadedCsvFlow, PlainCsvFlow, PlainHeadedCsvFlow}
+import ox.flow.csv.{FullCsvFlow, Comment, CommentedHeader, Header, HeaderLike, HeadedFullCsvFlow, HeadedOptCsvFlow, HeadedCsvFlow}
 import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
 import ox.flow.csv.format.internal.macros
 import ox.flow.csv.internal.ChannelReader
@@ -33,8 +33,8 @@ type HeaderlessPrinter[T] = PrinterFormat[Flow[T]]
  *   every other. [[NoHeader]] is therefore reachable only from a non-empty source whose first record is data, and `(NoHeader,
  *   Flow.empty)` never occurs.
  * */
-type MaybeHeadedPrinter[T] = PrinterFormat[PlainCsvFlow[T]]
-type MaybeHeadedParser[T] = ParserFormat[PlainCsvFlow[T]]
+type MaybeHeadedPrinter[T] = PrinterFormat[HeadedOptCsvFlow[T]]
+type MaybeHeadedParser[T] = ParserFormat[HeadedOptCsvFlow[T]]
 
 /** A [[Header]], then zero or more [[T]].
  *
@@ -43,10 +43,10 @@ type MaybeHeadedParser[T] = ParserFormat[PlainCsvFlow[T]]
  *   empty flow rather than a failure - there is no record to be missing a header from; [[CsvException.FormatViolationException.MissingHeader]]
  *   is for a non-empty source whose first record cannot be read as one.
  * */
-type HeadedPrinter[T] = PrinterFormat[PlainHeadedCsvFlow[T]]
+type HeadedPrinter[T] = PrinterFormat[HeadedCsvFlow[T]]
 
 /** What [[ParserFormat.parseData]] yields for this shape: the pair arrives as the element of a flow, which owns the parse. */
-type HeadedParser[T] = ParserFormat[PlainHeadedCsvFlow[T]]
+type HeadedParser[T] = ParserFormat[HeadedCsvFlow[T]]
 
 /** As [[Headerless]], where zero or more [[Comment]] can be placed before each [[T]] and at end of stream.
  * @note This format forces parsing first row (after comments) as [[T]]
@@ -60,7 +60,7 @@ type HeaderlessCommented[T] = Flow[T | Comment]
  *   and an empty source is an empty flow.
  * */
 type HeadedCommentedPrinter[T] = (Header | CommentedHeader, Flow[T | Comment])
-type HeadedCommentedParser[T] = HeadedCsvFlow[T]
+type HeadedCommentedParser[T] = HeadedFullCsvFlow[T]
 
 /** A [[Header]], [[CommentedHeader]] or [[NoHeader]], then zero or more [[T]], each preceded by zero or more [[Comment]], and
  * trailing comments.
@@ -69,7 +69,7 @@ type HeadedCommentedParser[T] = HeadedCsvFlow[T]
  *   As [[MaybeHeadedParser]], an empty source yields an empty flow.
  * */
 type MaybeHeadedCommentedPrinter[T] = (Option[HeaderLike], Flow[T | Comment])
-type MaybeHeadedCommentedParser[T] = CsvFlow[T]
+type MaybeHeadedCommentedParser[T] = FullCsvFlow[T]
 
 sealed trait ParserFormat[+Repr]:
   /** Parses `data` into this format's representation.
@@ -106,7 +106,7 @@ object Format:
     * @see
     *   [[Builder.Default]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Default[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def Default[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
 
   /** Standard CSV format with strict parsing - a ragged row fails at runtime instead of being filled.
@@ -117,7 +117,7 @@ object Format:
     * @see
     *   [[Builder.DefaultStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def DefaultStrict[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def DefaultStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       DefaultApache,
       Builder.DefaultStrict
@@ -131,7 +131,7 @@ object Format:
     * @see
     *   [[Builder.Rfc4180]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Rfc4180[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def Rfc4180[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
 
   /** RFC 4180 with strict parsing - no empty column fallback for non-string columns, throws on ragged rows.
@@ -142,7 +142,7 @@ object Format:
     * @see
     *   [[Builder.Rfc4180Strict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Rfc4180Strict[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def Rfc4180Strict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
 
   /** Microsoft Excel CSV format.
@@ -162,7 +162,7 @@ object Format:
     * @see
     *   [[Builder.Excel]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Excel[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def Excel[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
 
   /** Microsoft Excel CSV format with strict parsing - no empty column fallback for non-string columns, ParsingException is thrown when
@@ -176,7 +176,7 @@ object Format:
     * @see
     *   [[Builder.ExcelStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def ExcelStrict[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def ExcelStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       ExcelApache,
       Builder.ExcelStrict
@@ -190,7 +190,7 @@ object Format:
     * @see
     *   [[Builder.Tdf]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Tdf[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def Tdf[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
 
   /** Tab-delimited format (TDF) with strict parsing - a ragged row fails at runtime instead of being filled.
@@ -202,7 +202,7 @@ object Format:
     * @see
     *   [[Builder.TdfStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def TdfStrict[T](using mir: ProductOf[T]): CsvFormat[PlainCsvFlow[T]] =
+  inline def TdfStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
     Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       TdfApache,
       Builder.TdfStrict
@@ -374,9 +374,9 @@ object Format:
         // the three are mutually exclusive, and `S` carrying no mode or several is rejected while the first of them is read.
         inline if macros.isNothing[S] then
           compiletime.error("Cannot build a format: the settings type is Nothing, so no header mode can be read from it.")
-        else inline if macros.headerModeIsForcedHeader[S, T] then forcedHeader[T, S](format, self): CsvFormat[PlainHeadedCsvFlow[T]]
+        else inline if macros.headerModeIsForcedHeader[S, T] then forcedHeader[T, S](format, self): CsvFormat[HeadedCsvFlow[T]]
         else inline if macros.headerModeIsForcedData[S, T] then noHeader[T, S](format, self): CsvFormat[Flow[T]]
-        else inline if macros.headerModeIsOptionalHeader[S, T] then optionalHeader[T, S](format, self): CsvFormat[PlainCsvFlow[T]]
+        else inline if macros.headerModeIsOptionalHeader[S, T] then optionalHeader[T, S](format, self): CsvFormat[HeadedOptCsvFlow[T]]
         else
           compiletime.error(
             "Cannot build a format: the header mode returns neither a Header, nor the row type, nor their union, so no stream shape fits it."
@@ -634,8 +634,8 @@ object Format:
       * What the first record is comes from [[FirstRow]], which for this shape may answer either way. An empty source has no first record
       * and so no header: that is [[NoHeader]] with no rows, not a failure - a header is optional here.
       */
-    def parseData(data: Flow[String]): PlainCsvFlow[T] =
-      ox.flow.csv.PlainCsvFlow.wrap:
+    def parseData(data: Flow[String]): HeadedOptCsvFlow[T] =
+      ox.flow.csv.HeadedOptCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames) match
             case h: Header => Some(h)
@@ -646,11 +646,11 @@ object Format:
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
       */
-    def writeData(data: PlainCsvFlow[T]): Flow[String] =
+    def writeData(data: HeadedOptCsvFlow[T]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
-          ox.flow.csv.PlainCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
+          ox.flow.csv.HeadedOptCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
             val headerRow =
               header.fold(Flow.empty[IArray[String | Null]])(h => Flow.fromValues(IArray.from[String | Null](h.names)))
             headerRow.concat(rows.map(rowEncoder.encodeRow)).runToEmit(emit)
@@ -730,8 +730,8 @@ object Format:
       * answer every other shape gives. The `getOrElse` below is therefore unreachable - this shape's first-record callback always
       * answers `Some` - and stands only to keep the match total.
       */
-    def parseData(data: Flow[String]): PlainHeadedCsvFlow[T] =
-      ox.flow.csv.PlainHeadedCsvFlow.wrap:
+    def parseData(data: Flow[String]): HeadedCsvFlow[T] =
+      ox.flow.csv.HeadedCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
         }.map: (header, rows) =>
@@ -743,11 +743,11 @@ object Format:
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. As for the
       * optional-header shape, each element's rows are pulled where they are live.
       */
-    def writeData(data: PlainHeadedCsvFlow[T]): Flow[String] =
+    def writeData(data: HeadedCsvFlow[T]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
-          ox.flow.csv.PlainHeadedCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
+          ox.flow.csv.HeadedCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
             Flow
               .fromValues(IArray.from[String | Null](header.value.names))
               .concat(rows.map(rowEncoder.encodeRow))
@@ -763,7 +763,7 @@ object Format:
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header | T],
       fieldNames: Seq[String]
-  ): CsvFormat[PlainCsvFlow[T]] =
+  ): CsvFormat[HeadedOptCsvFlow[T]] =
     new OptionalHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf, fieldNames)
 
   @publicInBinary
@@ -783,12 +783,12 @@ object Format:
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header],
       fieldNames: Seq[String]
-  ): CsvFormat[PlainHeadedCsvFlow[T]] =
+  ): CsvFormat[HeadedCsvFlow[T]] =
     new ForcedHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf, fieldNames)
 
   private[csv] inline def optionalHeader[T, S](format: RawCsvFormat, builder: Builder[S])(using
       mir: ProductOf[T]
-  ): CsvFormat[PlainCsvFlow[T]] =
+  ): CsvFormat[HeadedOptCsvFlow[T]] =
     inline val hasNullString = macros.isSubtypeOf[S, NullString[?]]
     inline val allowRaggedRows = !macros.isSubtypeOf[S, DisallowRaggedRows]
     optionalHeaderFormat[T, S](
@@ -816,7 +816,7 @@ object Format:
 
   private[csv] inline def forcedHeader[T, S](format: RawCsvFormat, builder: Builder[S])(using
       mir: ProductOf[T]
-  ): CsvFormat[PlainHeadedCsvFlow[T]] =
+  ): CsvFormat[HeadedCsvFlow[T]] =
     inline val hasNullString = macros.isSubtypeOf[S, NullString[?]]
     inline val allowRaggedRows = !macros.isSubtypeOf[S, DisallowRaggedRows]
     forcedHeaderFormat[T, S](

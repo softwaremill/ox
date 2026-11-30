@@ -4,7 +4,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 
-/** [[DataCsvFlow]] narrows [[PlainCsvFlow]] by fixing the header to [[None]], so it is a sibling of [[PlainHeadedCsvFlow]] - the two
+/** [[CsvFlow]] narrows [[HeadedOptCsvFlow]] by fixing the header to [[None]], so it is a sibling of [[HeadedCsvFlow]] - the two
   * are disjoint, one having a header always and the other never - and it is under neither of the headed types.
   */
 class DataCsvFlowTest extends AnyFlatSpec with Matchers:
@@ -15,30 +15,30 @@ class DataCsvFlowTest extends AnyFlatSpec with Matchers:
     CsvFlow(rows).toFlow.runToList() shouldBe List(Row("x1", "y1"), Row("x2", "y2"))
 
   it should "widen to the two shapes that admit an absent header" in:
-    val d: DataCsvFlow[Row] = CsvFlow(rows)
-    val p: PlainCsvFlow[Row] = d
-    val a: CsvFlow[Row] = d
+    val d: CsvFlow[Row] = CsvFlow(rows)
+    val p: HeadedOptCsvFlow[Row] = d
+    val a: FullCsvFlow[Row] = d
     p.toFlow.runToList() should have size 2
     a.toFlow.runToList() should have size 2
 
   it should "not be a headed flow of either kind" in:
     assertDoesNotCompile("val h: HeadedCsvFlow[Row] = CsvFlow(rows)")
-    assertDoesNotCompile("val ph: PlainHeadedCsvFlow[Row] = CsvFlow(rows)")
+    assertDoesNotCompile("val ph: HeadedCsvFlow[Row] = CsvFlow(rows)")
 
   it should "keep its narrowing through transform, which sees the rows alone" in:
-    val transformed: DataCsvFlow[Row] = CsvFlow(rows).transform(_.take(1))
+    val transformed: CsvFlow[Row] = CsvFlow(rows).transform(_.take(1))
     transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
 
   "the CsvFlow overloads" should "each give the narrowest type its arguments describe" in:
     val h = Header(Seq("a", "b"))
     // rows alone, no header: the bottom of the plain branch
-    val d: DataCsvFlow[Row] = CsvFlow(rows)
+    val d: CsvFlow[Row] = CsvFlow(rows)
     // a header as a value: always there
-    val ph: PlainHeadedCsvFlow[Row] = CsvFlow(h, rows)
+    val ph: HeadedCsvFlow[Row] = CsvFlow(h, rows)
     // the same header in an Option: may be absent
-    val p: PlainCsvFlow[Row] = CsvFlow(Some(h), rows)
+    val p: HeadedOptCsvFlow[Row] = CsvFlow(Some(h), rows)
     // comments in play, so the commented branch
-    val hc: HeadedCsvFlow[Row] = CsvFlow(Seq(Comment("c")), h, rows)
+    val hc: HeadedFullCsvFlow[Row] = CsvFlow(Seq(Comment("c")), h, rows)
     d.toFlow.runToList() should have size 2
     ph.toFlow.runToList() should have size 3
     p.toFlow.runToList() should have size 3

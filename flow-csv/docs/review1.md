@@ -45,15 +45,15 @@ Reachable without any user-written cast, via 1.2.
 
 `CsvFlow.scala:27`, `:30`
 
-`PlainCsvFlow`'s scaladoc says "Comments are not possible". With `+T`, `PlainCsvFlow[Row]`
+`HeadedOptCsvFlow`'s scaladoc says "Comments are not possible". With `+T`, `PlainCsvFlow[Row]`
 widens to `PlainCsvFlow[Row | Comment]` by ordinary subsumption, after which `mapDataPlain`
 accepts `_ => Comment(...)`.
 
 Probe: both the widening and `widened.mapData(_ => Comment("injected"))` compile, and the
-result runs, emitting `List(Comment(injected))` from a `PlainCsvFlow`.
+result runs, emitting `List(Comment(injected))` from a `HeadedOptCsvFlow`.
 
 So after one widening the "no comments" claim is false of the value while the type still says
-`PlainCsvFlow`. `PrinterFormat[-Repr]` being contravariant stops the polluted value reaching
+`HeadedOptCsvFlow`. `PrinterFormat[-Repr]` being contravariant stops the polluted value reaching
 the Apache printer, so this is a broken invariant rather than a crash on its own — but it is
 the door through which 1.1 becomes reachable from safe code.
 
@@ -135,10 +135,10 @@ Verified by grep over `flow-csv`, `flow-csv-compilation-tests`:
   marker is wired into parsing yet".
 
 Consequence: `withCommentMarker('#')` sets the Apache marker, Apache strips those lines, and
-nothing recovers them — **the setting silently drops data**. Meanwhile `CsvFlow`,
-`HeadedCsvFlow`, `mapHeaderComments`, `unsafeHeaded`, `unsafeFromBacking` and the three-arg
+nothing recovers them — **the setting silently drops data**. Meanwhile `FullCsvFlow$`,
+`HeadedFullCsvFlow`, `mapHeaderComments`, `unsafeHeaded`, `unsafeFromBacking` and the three-arg
 `CsvFlow.of` are all public surface reachable from no format: every `ParserFormat`/`PrinterFormat`
-in the module is over `PlainCsvFlow`, `PlainHeadedCsvFlow`, or bare `Flow[T]`.
+in the module is over `HeadedOptCsvFlow`, `HeadedCsvFlow`, or bare `Flow[T]`.
 
 `IgnoreEmptyLines` is carried through all ten builder seed types, inflating every signature,
 and read by nothing — the runtime `settings.ignoreEmptyLines` is what actually works.
@@ -358,8 +358,8 @@ at all, which is why this has none.
   comment, and `Seq`'s covariance is what makes the `PlainCsvFlow <: CsvFlow` bound fall out for
   free — but a mismatch in a deliberately subtle encoding.
 - The method matrix is 16 of a possible 24 cells, and the 8 gaps are silent widenings rather than
-  errors: `HeadedCsvFlow` has no `onData`/`dropHeader`/`toFlow`, so `headed.onData(...)` falls
-  through to the `CsvFlow` version and loses `Headed` from the type — exactly the widening the
+  errors: `HeadedFullCsvFlow` has no `onData`/`dropHeader`/`toFlow`, so `headed.onData(...)` falls
+  through to the `FullCsvFlow$` version and loses `Headed` from the type — exactly the widening the
   design exists to prevent.
 - `extension [T](f: T) def print(fmt: PrinterFormat[T])` (`flowCsvExtensions.scala:25`) is an
   extension on **every type**; it pollutes IDE completion across any program doing
@@ -396,10 +396,10 @@ at all, which is why this has none.
 
 Names a reviewer had to look up or got wrong:
 
-- **`PlainCsvFlow`** — "plain" means *no comments possible*. Guessed as "no header" and as
+- **`HeadedOptCsvFlow`** — "plain" means *no comments possible*. Guessed as "no header" and as
   "untyped rows", both wrong. Two orthogonal axes (header-certain, comment-free) crossed into
   four names where one word signals either axis.
-- **`dropHeader`** — does not return a flow with the header dropped; it leaves the `CsvFlow`
+- **`dropHeader`** — does not return a flow with the header dropped; it leaves the `FullCsvFlow$`
   abstraction entirely, returning `Flow[T | Comment]`. `BackendExceptionTest.scala:27` defines a
   private extension named `rows` that aliases it — the test author reached for the better name
   independently.
@@ -458,7 +458,7 @@ Independently flagged by more than one:
 ABI- and release-sensitive first, since the lattice and the error channel cannot be changed
 compatibly later:
 
-1. Make the four `CsvFlow` types invariant in `T`, or bound `T` away from `CsvRecord` — closes
+1. Make the four `FullCsvFlow$` types invariant in `T`, or bound `T` away from `CsvRecord` — closes
    1.1 and 1.2.
 2. Install the `macros.isNothing` guard and make `build`'s fall-through an error — closes 1.3 and
    1.4.

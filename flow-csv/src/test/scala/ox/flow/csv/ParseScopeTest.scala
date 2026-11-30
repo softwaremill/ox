@@ -63,7 +63,7 @@ class ParseScopeTest extends AnyFlatSpec with Matchers:
   it should "carry the header and the rows out together, in file order" in:
     parsed.toFlow.runToList() should have size expected
 
-  /** The parse owns its rows only while the element carrying them is being handled, and the type says so: [[PlainCsvFlow]] is opaque,
+  /** The parse owns its rows only while the element carrying them is being handled, and the type says so: [[HeadedOptCsvFlow]] is opaque,
     * so the pair cannot be taken out of it at all - there is no `runToList`, no `runForeach`, no `map` over the element. The escape
     * that used to yield a silently truncated prefix is not expressible, and the operations below are the whole of what can be done.
     */
