@@ -65,8 +65,8 @@ extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parse
   */
 extension [T](rows: Flow[T])
   /** The rows under `header`, ready to print: a header is always there, and no comment can occur either side. */
-  def prependHeader(header: Header): PlainHeadedCsvFlow[T] = PlainHeadedCsvFlow(header, rows)
+  def prependHeader(header: Header): PlainHeadedCsvFlow[T] = CsvFlow(header, rows)
 
   /** The rows with no header, ready to print. The counterpart of [[prependHeader]] for a format whose header is optional. */
-  def withoutHeader: PlainCsvFlow[T] = PlainCsvFlow(rows)
+  def withoutHeader: DataCsvFlow[T] = CsvFlow(rows)
 

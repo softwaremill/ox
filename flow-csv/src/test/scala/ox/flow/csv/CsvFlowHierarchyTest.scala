@@ -14,7 +14,7 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
   private val rows = Flow.fromValues(Row("x1", "y1"), Row("x2", "y2"))
 
   "a plain headed flow" should "widen to both of its supertypes, and to the top" in:
-    val ph: PlainHeadedCsvFlow[Row] = PlainHeadedCsvFlow(header, rows)
+    val ph: PlainHeadedCsvFlow[Row] = CsvFlow(header, rows)
     val p: PlainCsvFlow[Row] = ph
     val h: HeadedCsvFlow[Row] = ph
     val a: CsvFlow[Row] = ph
@@ -23,22 +23,22 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
   // One transform per type, each returning the type it was called on - so a narrowing survives a pipeline rather than widening on
   // the first call. That is what the @targetName-ed overloads buy.
   it should "keep both narrowings through transform" in:
-    val ph: PlainHeadedCsvFlow[Row] = PlainHeadedCsvFlow(header, rows)
+    val ph: PlainHeadedCsvFlow[Row] = CsvFlow(header, rows)
     val transformed: PlainHeadedCsvFlow[Row] = ph.transform((h, rs) => (h, rs.map(r => Row(r.a.toUpperCase, r.b))))
     transformed.toFlow.runToList() shouldBe List(header, Row("X1", "y1"), Row("X2", "y2"))
 
   "a plain flow" should "keep its narrowing through transform, and carry no header when built without one" in:
-    val p: PlainCsvFlow[Row] = PlainCsvFlow(rows)
+    val p: PlainCsvFlow[Row] = CsvFlow(rows)
     val transformed: PlainCsvFlow[Row] = p.transform((h, rs) => (h, rs.take(1)))
     transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
     p.takeHeader.runToList() shouldBe List(None)
 
   "a headed flow" should "keep its narrowing and admit comments" in:
-    val h: HeadedCsvFlow[Row] = HeadedCsvFlow(Seq(Comment("note")), header, rows)
+    val h: HeadedCsvFlow[Row] = CsvFlow(Seq(Comment("note")), header, rows)
     val transformed: HeadedCsvFlow[Row] = h.transform((hd, rs) => (hd, rs.take(1)))
     transformed.toFlow.runToList() shouldBe List(Comment("note"), header, Row("x1", "y1"))
 
   "fromFlowFiltered" should "read a leading header, and tolerate one that is absent" in:
-    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(Some(header))
-    PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](Row("x", "y"))).takeHeader.runToList() shouldBe List(None)
+    CsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(Some(header))
+    CsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](Row("x", "y"))).takeHeader.runToList() shouldBe List(None)
 

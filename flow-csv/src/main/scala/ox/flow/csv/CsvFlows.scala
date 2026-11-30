@@ -31,51 +31,59 @@ opaque type PlainHeadedCsvFlow[+T] <: PlainCsvFlow[T] & HeadedCsvFlow[T] = Flow[
   */
 opaque type DataCsvFlow[+T] <: PlainCsvFlow[T] = Flow[(None.type, Flow[T])]
 
+/** Builds any of the five, choosing the one the arguments describe: the narrowest type that fits is what comes back, so a header
+  * passed as a value gives a headed flow and the same header in an [[Option]] gives one that may have none.
+  */
 object CsvFlow:
-  def apply[T](header: Option[HeaderLike], rows: Flow[T | Comment]): CsvFlow[T] =
-    Flow.fromValues((header, rows))
-
-object HeadedCsvFlow:
-  def apply[T](header: HeaderLike, rows: Flow[T | Comment]): HeadedCsvFlow[T] =
-    Flow.fromValues((Some(header), rows))
-
-  def apply[T](comments: Seq[Comment], header: Header, rows: Flow[T | Comment]): HeadedCsvFlow[T] =
-    apply(if comments.isEmpty then header else CommentedHeader(comments, header.names), rows)
-
-object PlainCsvFlow:
-  /** Data rows, with no header. */
-  /** Data rows, with no header.
+  /** The rows alone, as a stream that has no header to speak of.
     *
     * @note
-    *   This emits the pair whether or not `rows` turns out to be empty, unlike a parse, which has no first record to carry one
+    *   This emits its pair whether or not `rows` turns out to be empty, unlike a parse, which has no first record to carry one
     *   beside and so emits nothing. Normalising here would mean pulling `rows` to see, which a single-pass source - a Kafka topic,
     *   say - cannot afford: the pull would consume the record, and reading the flow again would not get it back.
     */
-  def apply[T](rows: Flow[T]): PlainCsvFlow[T] = Flow.fromValues((None, rows))
+  def apply[T](rows: Flow[T]): DataCsvFlow[T] = Flow.fromValues((None, rows))
 
-  /** Data rows under a header that may or may not be there. */
+  /** A header, then the rows. */
+  def apply[T](header: Header, rows: Flow[T]): PlainHeadedCsvFlow[T] = Flow.fromValues((Some(header), rows))
+
+  /** Rows under a header that may or may not be there. */
   def apply[T](header: Option[Header], rows: Flow[T]): PlainCsvFlow[T] = Flow.fromValues((header, rows))
 
+  /** A header of either kind, then rows that may carry comments of their own. */
+  def apply[T](header: HeaderLike, rows: Flow[T | Comment]): HeadedCsvFlow[T] = Flow.fromValues((Some(header), rows))
+
+  /** As above, where the header may be absent. */
+  @targetName("applyOptionalHeaderLike")
+  def apply[T](header: Option[HeaderLike], rows: Flow[T | Comment]): CsvFlow[T] = Flow.fromValues((header, rows))
+
+  /** Comments, then a header, then the rows. With no comments the header stands alone. */
+  def apply[T](comments: Seq[Comment], header: Header, rows: Flow[T | Comment]): HeadedCsvFlow[T] =
+    apply(if comments.isEmpty then header else CommentedHeader(comments, header.names), rows)
+
+  /** Reads a loose flow as CSV: a leading [[Header]] becomes the header, everything else is data.
+    *
+    * Total - no shape of `Flow[Header | T]` is rejected. A first element that is not a header means the stream has none, and a later
+    * [[Header]] is dropped rather than passed off as a data row, which is what makes this safe where a cast would not be.
+    *
+    * `f` is read as far as its first element to decide, then again for the rows, so it has to be re-runnable - the usual case for a
+    * flow assembled in memory, which is what this is for. A parsed stream comes from the format instead.
+    */
   def fromFlowFiltered[T](f: Flow[Header | T]): PlainCsvFlow[T] =
     Flow.usingEmit: emit =>
       val header = f.take(1).runToList().headOption.collect { case h: Header => h }
       val rows = (if header.isDefined then f.drop(1) else f).collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }
       emit((header, rows))
 
+object PlainCsvFlow:
   private[csv] def wrap[T](b: Flow[(Option[Header], Flow[T])]): PlainCsvFlow[T] = b
   private[csv] def unsafeValue[T](c: PlainCsvFlow[T]): Flow[(Option[Header], Flow[T])] = c
 
 object PlainHeadedCsvFlow:
-  /** A header, then the data rows. */
-  def apply[T](header: Header, rows: Flow[T]): PlainHeadedCsvFlow[T] = Flow.fromValues((Some(header), rows))
-
   private[csv] def wrap[T](b: Flow[(Some[Header], Flow[T])]): PlainHeadedCsvFlow[T] = b
   private[csv] def unsafeValue[T](c: PlainHeadedCsvFlow[T]): Flow[(Some[Header], Flow[T])] = c
 
 object DataCsvFlow:
-  /** The rows, as a CSV stream that has no header to speak of. */
-  def apply[T](rows: Flow[T]): DataCsvFlow[T] = Flow.fromValues((None, rows))
-
   private[csv] def wrap[T](b: Flow[(None.type, Flow[T])]): DataCsvFlow[T] = b
   private[csv] def unsafeValue[T](c: DataCsvFlow[T]): Flow[(None.type, Flow[T])] = c
 

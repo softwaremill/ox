@@ -12,19 +12,34 @@ class DataCsvFlowTest extends AnyFlatSpec with Matchers:
   private val rows = Flow.fromValues(Row("x1", "y1"), Row("x2", "y2"))
 
   "a data flow" should "be built from a plain flow of rows, and give them back" in:
-    DataCsvFlow(rows).toFlow.runToList() shouldBe List(Row("x1", "y1"), Row("x2", "y2"))
+    CsvFlow(rows).toFlow.runToList() shouldBe List(Row("x1", "y1"), Row("x2", "y2"))
 
   it should "widen to the two shapes that admit an absent header" in:
-    val d: DataCsvFlow[Row] = DataCsvFlow(rows)
+    val d: DataCsvFlow[Row] = CsvFlow(rows)
     val p: PlainCsvFlow[Row] = d
     val a: CsvFlow[Row] = d
     p.toFlow.runToList() should have size 2
     a.toFlow.runToList() should have size 2
 
   it should "not be a headed flow of either kind" in:
-    assertDoesNotCompile("val h: HeadedCsvFlow[Row] = DataCsvFlow(rows)")
-    assertDoesNotCompile("val ph: PlainHeadedCsvFlow[Row] = DataCsvFlow(rows)")
+    assertDoesNotCompile("val h: HeadedCsvFlow[Row] = CsvFlow(rows)")
+    assertDoesNotCompile("val ph: PlainHeadedCsvFlow[Row] = CsvFlow(rows)")
 
   it should "keep its narrowing through transform, which sees the rows alone" in:
-    val transformed: DataCsvFlow[Row] = DataCsvFlow(rows).transform(_.take(1))
+    val transformed: DataCsvFlow[Row] = CsvFlow(rows).transform(_.take(1))
     transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
+
+  "the CsvFlow overloads" should "each give the narrowest type its arguments describe" in:
+    val h = Header(Seq("a", "b"))
+    // rows alone, no header: the bottom of the plain branch
+    val d: DataCsvFlow[Row] = CsvFlow(rows)
+    // a header as a value: always there
+    val ph: PlainHeadedCsvFlow[Row] = CsvFlow(h, rows)
+    // the same header in an Option: may be absent
+    val p: PlainCsvFlow[Row] = CsvFlow(Some(h), rows)
+    // comments in play, so the commented branch
+    val hc: HeadedCsvFlow[Row] = CsvFlow(Seq(Comment("c")), h, rows)
+    d.toFlow.runToList() should have size 2
+    ph.toFlow.runToList() should have size 3
+    p.toFlow.runToList() should have size 3
+    hc.toFlow.runToList() should have size 4
