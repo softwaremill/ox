@@ -103,10 +103,19 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
     val boom = new RuntimeException("boom") // not shared: suppressed exceptions are added to it
     val discardBoom = new RuntimeException("discard boom")
     val f = Fixture(t => if t == 3 then throw discardBoom)
+    // otherwise, the flow might fail before 3 is sent, and onDiscard(3) would throw on the publisher's thread
+    val allSent = new CountDownLatch(1)
     supervised:
-      val result = forkUnsupervised(Try(f.flow.map(x => if x == 2 then throw boom else x).runToList()))
+      val result = forkUnsupervised:
+        Try:
+          f.flow
+            .map: x =>
+              allSent.await()
+              if x == 2 then throw boom else x
+            .runToList()
       f.publisher.subscribed.await()
       (1 to 5).foreach(f.publisher.next)
+      allSent.countDown()
       result.join() shouldBe Failure(boom)
     boom.getSuppressed.toList shouldBe List(discardBoom)
     f.discardedSorted shouldBe List(3, 4, 5)
