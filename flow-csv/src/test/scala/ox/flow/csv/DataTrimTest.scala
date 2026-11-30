@@ -20,7 +20,7 @@ class DataTrimTest extends AnyWordSpec with Matchers:
   import ox.flow.csv.csvTestExtensions.*
 
   private def parse[T](format: ParserFormat[HeadedOptCsvFlow[T]], text: String) =
-    supervised(format.parseData(Flow.fromValues(text)).dropHeader.runToList())
+    supervised(format.parseCsv(Flow.fromValues(text)).dropHeader.runToList())
 
   "Excel" should:
 

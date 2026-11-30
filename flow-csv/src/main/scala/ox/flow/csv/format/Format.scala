@@ -20,7 +20,7 @@ import scala.util.control.NonFatal
 type CsvFormat[Repr] = ParserFormat[Repr] & PrinterFormat[Repr]
 
 sealed trait ParserFormat[+Repr]:
-  /** Parses `data` into this format's representation.
+  /** Parses `data` into this format's representation, [[data]] is expected to contain line separators
     *
     * @throws FieldDecodeException
     *   if a [[CsvDecoder.decode]] throws
@@ -31,11 +31,25 @@ sealed trait ParserFormat[+Repr]:
     * @throws java.io.IOException
     *   if reading the text fails
     */
-  def parseData(data: Flow[String]): Repr
+  def parseCsv(data: Flow[String]): Repr
+
+  /** Parses `data` as CSV, taking each element to be one line.
+    *
+    * [[parseCsv]] splits on the record separator alone and concatenates elements as they arrive, so a flow of lines that do not
+    * carry their separators parses as a single record: `Flow.fromValues("name,age", "ann,31")` is the one record `name,ageann`.
+    * This terminates each element with this format's own separator instead, which is what a flow read line by line - from a file, a
+    * socket, a Kafka topic - usually is.
+    *
+    * A line that already ends in the separator would otherwise gain a second, so one is added only where it is missing.
+    *
+    * @throws FieldDecodeException
+    *   as [[parseCsv]], and likewise for the other failures it describes
+    */
+  def parseCsvLines(data: Flow[String]): Repr
 end ParserFormat
 
 sealed trait PrinterFormat[-Repr]:
-  def writeData(data: Repr): Flow[String]
+  def writeCsv(data: Repr): Flow[String]
 
 
 object Format:
@@ -300,7 +314,7 @@ object Format:
         *
         * The two parameters differ for the header shapes: a parse that reads a header has started one, so it yields its result under
         * `(ox: Ox) ?=>` and the rows are a [[CFlow]] of that scope, while a print is handed data and takes the bare tuple. See
-        * [[ParserFormat.parseData]] for what that means for the rows' lifetime.
+        * [[ParserFormat.parseCsv]] for what that means for the rows' lifetime.
         */
       transparent inline def build[T](using mir: ProductOf[T]): Any = // builds a PrinterFormat, a ParserFormat, or both
         // the shapes `build` can reduce to: one per header mode, and a commented counterpart of each for a format that reads comments
@@ -487,6 +501,14 @@ object Format:
     * the only thing a [[adaptExceptions]] catch can see, and a downstream failure propagates on its own without being mistaken for a
     * backend one.
     */
+  /** Ends each element with `separator`, so that a flow of lines reads as a flow of records.
+    *
+    * A line that carries one already would otherwise gain a second, and so an empty record between every pair of rows, which the
+    * formats that ignore empty lines would hide and the rest would fail on.
+    */
+  private def terminateLines(data: Flow[String], separator: String): Flow[String] =
+    data.map(line => if line.endsWith(separator) then line else line + separator)
+
   private def parseRows(format: RawCsvFormat, data: Flow[String])(using BufferCapacity): Flow[ApacheCSVRecord] =
     Flow.usingEmit: emit =>
       // the body of `unsupervised` runs on the calling thread, so `emit` is called from it as well (as required),
@@ -575,7 +597,9 @@ object Format:
       * What the first record is comes from [[FirstRow]], which for this shape may answer either way. An empty source has no first record
       * and so no header: that is [[NoHeader]] with no rows, not a failure - a header is optional here.
       */
-    def parseData(data: Flow[String]): HeadedOptCsvFlow[T] =
+    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
+
+    def parseCsv(data: Flow[String]): HeadedOptCsvFlow[T] =
       ox.flow.csv.HeadedOptCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames) match
@@ -587,7 +611,7 @@ object Format:
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
       */
-    def writeData(data: HeadedOptCsvFlow[T]): Flow[String] =
+    def writeCsv(data: HeadedOptCsvFlow[T]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
@@ -647,10 +671,12 @@ object Format:
       with PrinterFormat[CsvFlow[T]]:
 
     /** No header, so nothing has to be read before the rows: this is a description, needing no scope of its own. */
-    def parseData(data: Flow[String]): CsvFlow[T] =
+    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
+
+    def parseCsv(data: Flow[String]): CsvFlow[T] =
       ox.flow.csv.CsvFlow(parseRows(format, data).map(cellsOf).map(rowDecoder.decodeRow))
 
-    def writeData(data: CsvFlow[T]): Flow[String] =
+    def writeCsv(data: CsvFlow[T]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
@@ -675,7 +701,9 @@ object Format:
       * answer every other shape gives. The `getOrElse` below is therefore unreachable - this shape's first-record callback always
       * answers `Some` - and stands only to keep the match total.
       */
-    def parseData(data: Flow[String]): HeadedCsvFlow[T] =
+    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
+
+    def parseCsv(data: Flow[String]): HeadedCsvFlow[T] =
       ox.flow.csv.HeadedCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
           Some(firstRowOf.decode(firstRow, rowDecoder.decodeRow, fieldNames))
@@ -688,7 +716,7 @@ object Format:
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. As for the
       * optional-header shape, each element's rows are pulled where they are live.
       */
-    def writeData(data: HeadedCsvFlow[T]): Flow[String] =
+    def writeCsv(data: HeadedCsvFlow[T]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>

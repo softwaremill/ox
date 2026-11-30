@@ -26,7 +26,7 @@ class HeaderRecordDerivedTest extends AnyWordSpec with Matchers:
       import ox.flow.csv.codec.default.missingDataFallback.given
       val fmt = ox.flow.csv.format.Format.Rfc4180[Person]
       val csv = CsvFlow(Header.derived[Person], ox.flow.Flow.fromValues(Person("ann", 31)))
-      val text = fmt.writeData(csv).runToList().mkString
+      val text = fmt.writeCsv(csv).runToList().mkString
       text should startWith("name,age")
 end HeaderRecordDerivedTest
 

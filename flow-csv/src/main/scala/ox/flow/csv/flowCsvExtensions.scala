@@ -22,7 +22,7 @@ import ox.flow.csv.format.{ParserFormat, PrinterFormat}
   *   if writing a record fails. It propagates as the writer threw it, rather than wrapped: `IOException` already says what went wrong. A
   *   failure of `f` itself propagates as it was thrown too.
   */
-extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writeData(f)
+extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writeCsv(f)
 
 /** Parses this flow of CSV text as the format's representation.
   *
@@ -54,7 +54,12 @@ extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writ
   *   if reading the text fails. It propagates as the reader threw it, rather than wrapped: `IOException` already says what went wrong. A
   *   failure of the parsed flow propagates as it was thrown too, from the run.
   */
-extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parseData(f)
+extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parseCsv(f)
+
+/** Parses this flow as CSV, taking each element to be one line - see [[ParserFormat.parseCsvLines]], whose separator is the
+  * format's own.
+  */
+extension [T](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[T]): T = fmt.parseCsvLines(f)
 
 extension [T](rows: Flow[T])
   def toCsvFlow: CsvFlow[T] = CsvFlow(rows)

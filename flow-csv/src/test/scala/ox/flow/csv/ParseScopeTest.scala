@@ -26,7 +26,7 @@ class ParseScopeTest extends AnyFlatSpec with Matchers:
 
   // Rfc4180 over an all-String row reads the first record as data - see HeaderMode.DataOrElseHeader - so every row, header line
   // included, arrives as a Row. That is beside the point here; what matters is that all of them arrive.
-  private def parsed = Format.Rfc4180[Row].parseData(Flow.fromValues(text))
+  private def parsed = Format.Rfc4180[Row].parseCsv(Flow.fromValues(text))
   private val expected = rowCount + 1
 
   "the rows of a parse" should "survive a concurrent map" in:
