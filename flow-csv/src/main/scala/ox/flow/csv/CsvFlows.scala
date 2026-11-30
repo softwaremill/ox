@@ -23,17 +23,22 @@ opaque type PlainCsvFlow[+T] <: CsvFlow[T] = Flow[(Option[Header], Flow[T])]
 /** As [[HeadedCsvFlow]] and [[PlainCsvFlow]] together: a header always, and no comments either side. */
 opaque type PlainHeadedCsvFlow[+T] <: PlainCsvFlow[T] & HeadedCsvFlow[T] = Flow[(Some[Header], Flow[T])]
 
+/** Data rows alone: no header, and no comment either side.
+  *
+  * It narrows [[PlainCsvFlow]] by fixing the header to [[None]], so it is a sibling of [[PlainHeadedCsvFlow]] rather than something
+  * below it - the two are disjoint, since one has a header always and the other never. It is not under [[HeadedCsvFlow]] for the
+  * same reason: there is no header here to be always present.
+  */
+opaque type DataCsvFlow[+T] <: PlainCsvFlow[T] = Flow[(None.type, Flow[T])]
+
 object CsvFlow:
-  /** A header of any kind, then the data rows, which may carry comments of their own. */
   def apply[T](header: Option[HeaderLike], rows: Flow[T | Comment]): CsvFlow[T] =
     Flow.fromValues((header, rows))
 
 object HeadedCsvFlow:
-  /** A header, then the data rows, which may carry comments of their own. */
   def apply[T](header: HeaderLike, rows: Flow[T | Comment]): HeadedCsvFlow[T] =
     Flow.fromValues((Some(header), rows))
 
-  /** Comments, then a header, then the data rows. With no comments the header stands alone. */
   def apply[T](comments: Seq[Comment], header: Header, rows: Flow[T | Comment]): HeadedCsvFlow[T] =
     apply(if comments.isEmpty then header else CommentedHeader(comments, header.names), rows)
 
@@ -51,26 +56,12 @@ object PlainCsvFlow:
   /** Data rows under a header that may or may not be there. */
   def apply[T](header: Option[Header], rows: Flow[T]): PlainCsvFlow[T] = Flow.fromValues((header, rows))
 
-  /** Reads a loose flow as CSV: a leading [[Header]] becomes the header, everything else is data.
-    *
-    * Total - no shape of `Flow[Header | T]` is rejected. A first element that is not a header means the stream has none, and a later
-    * [[Header]] is dropped rather than passed off as a data row, which is what makes this safe where a cast would not be.
-    *
-    * `f` is read as far as its first element to decide, then again for the rows, so it has to be re-runnable - the usual case for a
-    * flow assembled in memory, which is what this is for. A parsed stream comes from the format instead.
-    */
   def fromFlowFiltered[T](f: Flow[Header | T]): PlainCsvFlow[T] =
     Flow.usingEmit: emit =>
       val header = f.take(1).runToList().headOption.collect { case h: Header => h }
       val rows = (if header.isDefined then f.drop(1) else f).collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }
       emit((header, rows))
 
-  /** The backing, for code in this module that builds or reads one from another file - the formats, which parse into this shape and
-    * print from it.
-    *
-    * The rows a pair carries are only valid while that pair is being handled, so whatever uses these must consume them there rather
-    * than hand them out or defer them past the element. The header beside them is an ordinary value and is free of that.
-    */
   private[csv] def wrap[T](b: Flow[(Option[Header], Flow[T])]): PlainCsvFlow[T] = b
   private[csv] def unsafeValue[T](c: PlainCsvFlow[T]): Flow[(Option[Header], Flow[T])] = c
 
@@ -78,28 +69,16 @@ object PlainHeadedCsvFlow:
   /** A header, then the data rows. */
   def apply[T](header: Header, rows: Flow[T]): PlainHeadedCsvFlow[T] = Flow.fromValues((Some(header), rows))
 
-  /** Reads a loose flow as a headed CSV stream: the first element must be the header, the rest are data rows.
-    *
-    * Unsafe because `Flow[Header | T]` admits shapes this type does not. A first element that is not a [[Header]] is a
-    * [[CsvException.FormatViolationException.MissingHeader]], and a later [[Header]] is dropped as in
-    * [[PlainCsvFlow.fromFlowFiltered]], which is the one to use where a header is optional.
-    *
-    * An empty `f` yields an empty stream - a headed stream with no content, not a missing header.
-    *
-    * @throws CsvException.FormatViolationException.MissingHeader
-    *   if the first element is a data row rather than a header
-    */
-  def unsafeFromFlow[T](f: Flow[Header | T]): PlainHeadedCsvFlow[T] =
-    Flow.usingEmit: emit =>
-      f.take(1).runToList().headOption match
-        case None            => () // nothing at all: an empty headed stream, not a missing header
-        case Some(h: Header) =>
-          emit((Some(h), f.drop(1).collect { case t if !t.isInstanceOf[Header] => t.asInstanceOf[T] }))
-        case Some(_) => throw CsvException.FormatViolationException.MissingHeader()
-
-  /** As [[PlainCsvFlow.wrap]] and [[PlainCsvFlow.unsafeValue]], at this shape - the header is always there. */
   private[csv] def wrap[T](b: Flow[(Some[Header], Flow[T])]): PlainHeadedCsvFlow[T] = b
   private[csv] def unsafeValue[T](c: PlainHeadedCsvFlow[T]): Flow[(Some[Header], Flow[T])] = c
+
+object DataCsvFlow:
+  /** The rows, as a CSV stream that has no header to speak of. */
+  def apply[T](rows: Flow[T]): DataCsvFlow[T] = Flow.fromValues((None, rows))
+
+  private[csv] def wrap[T](b: Flow[(None.type, Flow[T])]): DataCsvFlow[T] = b
+  private[csv] def unsafeValue[T](c: DataCsvFlow[T]): Flow[(None.type, Flow[T])] = c
+
 extension [T](c: CsvFlow[T])
   /** Rewrites each pair - its header, its rows, or both - keeping the type it was called on.
     *
@@ -155,4 +134,14 @@ extension [T](c: PlainHeadedCsvFlow[T])
   /** The header, then the data rows. */
   @targetName("toFlowPlainHeaded")
   def toFlow: Flow[Header | T] = c.flatMap((h, rows) => rows.prepend(Flow.fromValues(h.value)))
+end extension
+
+extension [T](c: DataCsvFlow[T])
+  /** As [[CsvFlow.transform]], over rows that have no header beside them: `f` deals in the rows alone. */
+  @targetName("transformData")
+  def transform(f: Flow[T] => Flow[T]): DataCsvFlow[T] = c.map((h, rows) => (h, f(rows)))
+
+  /** The data rows - there is no header to come first, so this is the rows themselves. */
+  @targetName("toFlowData")
+  def toFlow: Flow[T] = c.flatMap((_, rows) => rows)
 end extension

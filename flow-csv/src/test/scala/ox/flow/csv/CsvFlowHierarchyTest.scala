@@ -42,6 +42,3 @@ class CsvFlowHierarchyTest extends AnyFlatSpec with Matchers:
     PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](header, Row("x", "y"))).takeHeader.runToList() shouldBe List(Some(header))
     PlainCsvFlow.fromFlowFiltered(Flow.fromValues[Header | Row](Row("x", "y"))).takeHeader.runToList() shouldBe List(None)
 
-  "unsafeFromFlow" should "reject a first element that is not a header" in:
-    intercept[CsvException.FormatViolationException.MissingHeader]:
-      PlainHeadedCsvFlow.unsafeFromFlow(Flow.fromValues[Header | Row](Row("x", "y"))).toFlow.runToList()
