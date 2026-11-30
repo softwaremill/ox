@@ -24,13 +24,13 @@ preserving developer-friendly stack traces, and without compromising performance
 To use Ox, add the following dependency, using either [sbt](https://www.scala-sbt.org):
 
 ```scala
-"com.softwaremill.ox" %% "core" % "1.1.1"
+"com.softwaremill.ox" %% "core" % "1.1.2"
 ```
 
 Or [scala-cli](https://scala-cli.virtuslab.org):
 
 ```scala
-//> using dep "com.softwaremill.ox::core:1.1.1"
+//> using dep "com.softwaremill.ox::core:1.1.2"
 ```
 
 For Scala Native, use `%%%` in sbt 1.x (in sbt 2.x, `%%` is enough) or `:::` in scala-cli.
