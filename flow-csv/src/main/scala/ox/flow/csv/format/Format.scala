@@ -17,49 +17,7 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** Zero or more [[T]], with no header either side of the parse.
- *
- * Nothing is read ahead of the rows, so a parse of this shape starts nothing that has to outlive it: it needs no scope, and parser and
- * printer agree.
- * @note This format forces parsing first row as [[T]]
- * */
-
-/** A [[Header]] or [[NoHeader]], then zero or more [[T]].
- *
- * @note
- *   An empty source has no first record and so nothing to carry a header beside: the parse is an empty flow, for this shape as for
- *   every other. [[NoHeader]] is therefore reachable only from a non-empty source whose first record is data, and `(NoHeader,
- *   Flow.empty)` never occurs.
- * */
-
-/** A [[Header]], then zero or more [[T]].
- *
- * @note
- *   The header is in the type, so there is no shape without one: this format reads the first row as the header. An empty source is an
- *   empty flow rather than a failure - there is no record to be missing a header from; [[CsvException.FormatViolationException.MissingHeader]]
- *   is for a non-empty source whose first record cannot be read as one.
- * */
-
-/** What [[ParserFormat.parseData]] yields for this shape: the pair arrives as the element of a flow, which owns the parse. */
-
-/** As [[Headerless]], where zero or more [[Comment]] can be placed before each [[T]] and at end of stream.
- * @note This format forces parsing first row (after comments) as [[T]]
- * */
-type HeaderlessCommented[T] = Flow[T | Comment]
-
-/** A [[Header]] or [[CommentedHeader]], then zero or more [[T]], each preceded by zero or more [[Comment]], and trailing comments.
- *
- * @note
- *   As [[HeadedParser]], the header is in the type: the first row is read as one, [[CommentedHeader]] where comments preceded it,
- *   and an empty source is an empty flow.
- * */
-
-/** A [[Header]], [[CommentedHeader]] or [[NoHeader]], then zero or more [[T]], each preceded by zero or more [[Comment]], and
- * trailing comments.
- *
- * @note
- *   As [[MaybeHeadedParser]], an empty source yields an empty flow.
- * */
+type CsvFormat[Repr] = ParserFormat[Repr] & PrinterFormat[Repr]
 
 sealed trait ParserFormat[+Repr]:
   /** Parses `data` into this format's representation.
@@ -79,13 +37,6 @@ end ParserFormat
 sealed trait PrinterFormat[-Repr]:
   def writeData(data: Repr): Flow[String]
 
-/** A format that both parses and prints the same representation.
-  *
-  * `Repr` is invariant here by construction: it stands in the covariant position of [[ParserFormat]] and the contravariant one of
-  * [[PrinterFormat]] at once. A format that only prints - [[Format.MongoDbCsv]] and [[Format.MongoDbTsv]], which `mongoexport`
-  * writes but nothing reads back - is a [[PrinterFormat]] alone and deliberately not one of these.
-  */
-type CsvFormat[Repr] = ParserFormat[Repr] & PrinterFormat[Repr]
 
 object Format:
 
