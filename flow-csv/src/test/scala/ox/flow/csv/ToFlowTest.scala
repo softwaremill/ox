@@ -14,7 +14,7 @@ import ox.flow.csv.format.{Format, HeaderMode}
   * Each of the three shapes is built from one builder, so the header mode is the only thing that differs, and each is run over
   * enough rows that a truncated prefix could not pass for the data.
   */
-class ToFlowFidelityTest extends AnyFlatSpec with Matchers:
+class ToFlowTest extends AnyFlatSpec with Matchers:
   private case class Row(a: String, b: String)
 
   private val rowCount = 2000
@@ -85,4 +85,4 @@ class ToFlowFidelityTest extends AnyFlatSpec with Matchers:
     out.tail should have size 10
 
   private case class WithInt(a: String, b: Int)
-end ToFlowFidelityTest
+end ToFlowTest

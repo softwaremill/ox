@@ -11,7 +11,7 @@ import ox.flow.csv.format.{CsvFormat, Format}
   * cell that needs quoting, a delimiter or a newline inside a value, or a row count past what a buffer holds, all have to survive
   * both halves rather than only the one a prefix check would see.
   */
-class RoundTripFidelityTest extends AnyFlatSpec with Matchers:
+class RoundTripEscapingTest extends AnyFlatSpec with Matchers:
   private case class Row(a: String, b: String)
 
   /** Values that have to be escaped on the way out and unescaped on the way back. */
