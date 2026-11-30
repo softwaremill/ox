@@ -15,14 +15,14 @@ class RoundTripTest extends AnyFlatSpec with Matchers:
   "a no-header format" should "write rows" in:
     val out = Format
       .InformixUnload[Row]
-      .writeData(Flow.fromValues(Row("a", "b"), Row("c", "d")))
+      .writeData(CsvFlow(Flow.fromValues(Row("a", "b"), Row("c", "d"))))
       .runToList()
     info(out.map(_.replace("\n", "\\n")).mkString(" | "))
 
   it should "read them back" in:
     val fmt = Format.InformixUnload[Row]
-    val text = fmt.writeData(Flow.fromValues(Row("a", "b"), Row("c", "d"))).runToList().mkString
-    val back = ox.supervised(fmt.parseData(Flow.fromValues(text)).runToList())
+    val text = fmt.writeData(CsvFlow(Flow.fromValues(Row("a", "b"), Row("c", "d")))).runToList().mkString
+    val back = ox.supervised(fmt.parseData(Flow.fromValues(text)).toFlow.runToList())
     info(s"parsed: $back")
     back shouldBe List(Row("a", "b"), Row("c", "d"))
 

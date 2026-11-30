@@ -8,7 +8,8 @@ import ox.flow.Flow
 import ox.flow.csv.csvTestExtensions.*
 import ox.flow.csv.CsvException.FormatViolationException
 import ox.flow.csv.format.Format
-import ox.flow.csv.format.MaybeHeadedParser
+import ox.flow.csv.HeadedOptCsvFlow
+import ox.flow.csv.format.ParserFormat
 
 /** A row with more cells than `T` has fields: the [[ox.flow.csv.codec.SurplusDataHandler]] decides, dropping them by default. */
 class DataTrimTest extends AnyWordSpec with Matchers:
@@ -18,7 +19,7 @@ class DataTrimTest extends AnyWordSpec with Matchers:
   import ox.flow.csv.*
   import ox.flow.csv.csvTestExtensions.*
 
-  private def parse[T](format: MaybeHeadedParser[T], text: String) =
+  private def parse[T](format: ParserFormat[HeadedOptCsvFlow[T]], text: String) =
     supervised(format.parseData(Flow.fromValues(text)).dropHeader.runToList())
 
   "Excel" should:
