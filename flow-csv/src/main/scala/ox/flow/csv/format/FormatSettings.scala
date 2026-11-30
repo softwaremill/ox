@@ -16,8 +16,7 @@ sealed trait HeaderModeSetting[H[t] <: HeaderMode[t,?]]
 /** When present, the format has a comment marker, so a [[ox.flow.csv.Comment]] can appear among the records. Which character it
   * is lives in the settings - only its presence is in the type. */
 sealed trait HasCommentMarker
-/** When present, rows with fewer columns than the target type fail at runtime. When absent, missing trailing fields are handled via
-  * [[ox.flow.csv.codec.MissingDataFallback]] which is forced at compile time.
-  */
-sealed trait DisallowRaggedRows
+/** When present, a row may have fewer columns than the target type, and the missing trailing fields are supplied by a
+  * [[ox.flow.csv.codec.MissingDataFallback]], which is forced at compile time. When absent, such a row fails at runtime. */
+sealed trait HasRaggedRows
 

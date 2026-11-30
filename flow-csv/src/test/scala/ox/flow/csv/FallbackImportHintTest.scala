@@ -23,7 +23,7 @@ class FallbackImportHintTest extends AnyFlatSpec with Matchers:
 
   "the NullFallback hint" should "name an import that resolves, and its own type" in:
     val msg = typeCheckErrors(
-      """ox.flow.csv.format.Format.Builder.Rfc4180.withDisallowRaggedRows.withNullString("\\N").build[ox.flow.csv.FallbackHintRow]"""
+      """ox.flow.csv.format.Format.Builder.Rfc4180Strict.withNullString("\\N").build[ox.flow.csv.FallbackHintRow]"""
     ).map(_.message).mkString("\n")
     msg should include("No NullFallback instance for Int")
     msg should include("import ox.flow.csv.codec.default.nullFallback.given")

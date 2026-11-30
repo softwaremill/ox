@@ -62,7 +62,7 @@ object Format:
     *   [[Builder.Default]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Default[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
+    Format.optionalHeader[T, HasRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
 
   /** Standard CSV format with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -73,7 +73,7 @@ object Format:
     *   [[Builder.DefaultStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def DefaultStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       DefaultApache,
       Builder.DefaultStrict
     )
@@ -87,7 +87,7 @@ object Format:
     *   [[Builder.Rfc4180]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Rfc4180[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
+    Format.optionalHeader[T, HasRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
 
   /** RFC 4180 with strict parsing - no empty column fallback for non-string columns, throws on ragged rows.
     *   - Optional header
@@ -98,7 +98,7 @@ object Format:
     *   [[Builder.Rfc4180Strict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Rfc4180Strict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
+    Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
 
   /** Microsoft Excel CSV format.
     *   - Optional header
@@ -118,7 +118,7 @@ object Format:
     *   [[Builder.Excel]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Excel[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
+    Format.optionalHeader[T, HasRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
 
   /** Microsoft Excel CSV format with strict parsing - no empty column fallback for non-string columns, ParsingException is thrown when
     * empty string is encountered for non-string column.
@@ -132,7 +132,7 @@ object Format:
     *   [[Builder.ExcelStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def ExcelStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+    Format.optionalHeader[T, HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       ExcelApache,
       Builder.ExcelStrict
     )
@@ -146,7 +146,7 @@ object Format:
     *   [[Builder.Tdf]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Tdf[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
+    Format.optionalHeader[T, HasRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
 
   /** Tab-delimited format (TDF) with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -158,7 +158,7 @@ object Format:
     *   [[Builder.TdfStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def TdfStrict[T](using mir: ProductOf[T]): CsvFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       TdfApache,
       Builder.TdfStrict
     )
@@ -172,7 +172,7 @@ object Format:
     *   [[Builder.InformixUnload]], the seed carrying these settings, to start a custom dialect from
     */
   inline def InformixUnload[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
+    Format.noHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadApache,
       Builder.InformixUnload
     )
@@ -186,7 +186,7 @@ object Format:
     *   [[Builder.InformixUnloadCsv]], the seed carrying these settings, to start a custom dialect from
     */
   inline def InformixUnloadCsv[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
+    Format.noHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadCsvApache,
       Builder.InformixUnloadCsv
     )
@@ -200,7 +200,7 @@ object Format:
     *   [[Builder.MongoDbCsvPrint]], the seed carrying these settings, to start a custom dialect from
     */
   inline def MongoDbCsv[T](using mir: ProductOf[T]): PrinterFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       MongoDbCsvApache,
       Builder.MongoDbCsvPrint
     )
@@ -214,7 +214,7 @@ object Format:
     *   [[Builder.MongoDbTsvPrint]], the seed carrying these settings, to start a custom dialect from
     */
   inline def MongoDbTsv[T](using mir: ProductOf[T]): PrinterFormat[HeadedOptCsvFlow[T]] =
-    Format.optionalHeader[T, DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+    Format.optionalHeader[T, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       MongoDbTsvApache,
       Builder.MongoDbTsvPrint
     )
@@ -228,7 +228,7 @@ object Format:
     *   [[Builder.MySql]], the seed carrying these settings, to start a custom dialect from
     */
   inline def MySql[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]](MySqlApache, Builder.MySql)
+    Format.noHeader[T, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](MySqlApache, Builder.MySql)
 
   /** Oracle SQL*Loader format.
     *   - No header
@@ -240,7 +240,7 @@ object Format:
     *   [[Builder.Oracle]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Oracle[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]](OracleApache, Builder.Oracle)
+    Format.noHeader[T, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](OracleApache, Builder.Oracle)
 
   /** Default PostgreSQL CSV format used by the COPY operation.
     *   - No header
@@ -250,7 +250,7 @@ object Format:
     *   [[Builder.PostgreSqlCsv]], the seed carrying these settings, to start a custom dialect from
     */
   inline def PostgreSqlCsv[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
+    Format.noHeader[T, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlCsvApache,
       Builder.PostgreSqlCsv
     )
@@ -264,7 +264,7 @@ object Format:
     *   [[Builder.PostgreSqlText]], the seed carrying these settings, to start a custom dialect from
     */
   inline def PostgreSqlText[T](using mir: ProductOf[T]): CsvFormat[CsvFlow[T]] =
-    Format.noHeader[T, DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
+    Format.noHeader[T, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlTextApache,
       Builder.PostgreSqlText
     )
@@ -295,7 +295,7 @@ object Format:
         *
         * `S` decides both the stream shape and which typeclasses each field must provide:
         *   - [[NullString]] present: cells can arrive as `null`, so a [[ox.flow.csv.codec.NullFallback]] is required
-        *   - [[DisallowRaggedRows]] absent: trailing cells can be missing, so a [[ox.flow.csv.codec.MissingDataFallback]] is required
+        *   - [[HasRaggedRows]] present: trailing cells can be missing, so a [[ox.flow.csv.codec.MissingDataFallback]] is required
         *   - [[HeaderModeSetting]] present: the stream may carry a [[ox.flow.csv.Header]]
         *
         * `transparent` so the caller gets the precise format type back. The reduction needs `T` to be concrete, which it is at a call site;
@@ -364,7 +364,7 @@ object Format:
         unsafeFromSettings[S & HasCommentMarker](self.settings.copy(commentMarker = Some(marker)))
       def withNullString(nullString: String): Builder[S & HasNullString] =
         unsafeFromSettings[S & HasNullString](self.settings.copy(nullString = Some(nullString)))
-      def withDisallowRaggedRows: Builder[S & DisallowRaggedRows] = unsafeFromSettings[S & DisallowRaggedRows](self.settings)
+      def withRaggedRows: Builder[S & HasRaggedRows] = unsafeFromSettings[S & HasRaggedRows](self.settings)
 
       /** Chooses how the first record is read. The mode is a type - see [[HeaderMode]] - and carries no runtime setting of its own.
         *
@@ -384,34 +384,34 @@ object Format:
       * states its own settings would reject on their own.
       */
     //format: off
-    lazy val Default: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
-    lazy val DefaultStrict: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
-    lazy val Rfc4180: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
-    lazy val Rfc4180Strict: Builder[DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
-    lazy val Excel: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
-    lazy val ExcelStrict: Builder[DisallowRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
-    lazy val Tdf: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
-    lazy val TdfStrict: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
-    lazy val InformixUnload: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD))
-    lazy val InformixUnloadCsv: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD_CSV))
+    lazy val Default: Builder[HasRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
+    lazy val DefaultStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
+    lazy val Rfc4180: Builder[HasRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
+    lazy val Rfc4180Strict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
+    lazy val Excel: Builder[HasRaggedRows & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
+    lazy val ExcelStrict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
+    lazy val Tdf: Builder[HasRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
+    lazy val TdfStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
+    lazy val InformixUnload: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD))
+    lazy val InformixUnloadCsv: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD_CSV))
     /** For writing CSV that `mongoimport` will read. A header is optional: `--headerline` takes the names from the file, while
       * `--fields`/`--fieldFile` supplies them out of band and expects pure data - `None` targets the second.
       */
-    lazy val MongoDbCsvPrint: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
+    lazy val MongoDbCsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbCsvParse: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
+    lazy val MongoDbCsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
     /** For writing CSV that `mongoimport` will read. A header is optional: `--headerline` takes the names from the file, while
       * `--fields`/`--fieldFile` supplies them out of band and expects pure data - `None` targets the second.
       */
-    lazy val MongoDbTsvPrint: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
+    lazy val MongoDbTsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbTsvParse: Builder[DisallowRaggedRows & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
-    lazy val MySql: Builder[DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MYSQL))
-    lazy val Oracle: Builder[DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.ORACLE))
-    lazy val PostgreSqlCsv: Builder[DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_CSV))
-    lazy val PostgreSqlText: Builder[DisallowRaggedRows & HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_TEXT))
+    lazy val MongoDbTsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
+    lazy val MySql: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MYSQL))
+    lazy val Oracle: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.ORACLE))
+    lazy val PostgreSqlCsv: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_CSV))
+    lazy val PostgreSqlText: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_TEXT))
     //format: on
     private final class Instance[S](@publicInBinary val settings: Settings) extends Builder[S]
 
@@ -763,7 +763,7 @@ object Format:
       mir: ProductOf[T]
   ): CsvFormat[HeadedOptCsvFlow[T]] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    inline val allowRaggedRows = !macros.isSubtypeOf[S, DisallowRaggedRows]
+    inline val allowRaggedRows = macros.isSubtypeOf[S, HasRaggedRows]
     optionalHeaderFormat[T, S](
       format,
       builder.settings,
@@ -778,7 +778,7 @@ object Format:
       mir: ProductOf[T]
   ): CsvFormat[CsvFlow[T]] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    inline val allowRaggedRows = !macros.isSubtypeOf[S, DisallowRaggedRows]
+    inline val allowRaggedRows = macros.isSubtypeOf[S, HasRaggedRows]
     noHeaderFormat[T, S](
       format,
       builder.settings,
@@ -791,7 +791,7 @@ object Format:
       mir: ProductOf[T]
   ): CsvFormat[HeadedCsvFlow[T]] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    inline val allowRaggedRows = !macros.isSubtypeOf[S, DisallowRaggedRows]
+    inline val allowRaggedRows = macros.isSubtypeOf[S, HasRaggedRows]
     forcedHeaderFormat[T, S](
       format,
       builder.settings,
