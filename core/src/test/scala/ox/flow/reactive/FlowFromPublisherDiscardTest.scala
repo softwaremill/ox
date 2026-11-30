@@ -8,9 +8,13 @@ import ox.channels.ChannelClosedException
 import ox.flow.Flow
 
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Flow.Publisher
+import java.util.concurrent.Flow.Subscriber
 import java.util.concurrent.Flow.Subscription
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import scala.jdk.CollectionConverters.*
 import scala.util.Failure
 import scala.util.Try
@@ -19,7 +23,7 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
   private val boom = new RuntimeException("boom")
 
   private class Fixture(onDiscard: Int => Unit = _ => ())(using BufferCapacity):
-    val publisher = new ManualPublisher[Int]
+    val publisher = new ManualPublisher
     val emitted = new ConcurrentLinkedQueue[Int]()
     val discarded = new ConcurrentLinkedQueue[Int]()
     val flow: Flow[Int] = Flow
@@ -66,7 +70,7 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
       result.join() shouldBe Failure(boom)
     f.emittedList shouldBe List(1, 2)
     f.discardedSorted shouldBe List(3, 4, 5)
-    f.publisher.cancelled.get() shouldBe true
+    f.publisher.subscription.cancelled.get() shouldBe true
 
   test("should discard undelivered elements when the consumer stops early"):
     val f = Fixture()
@@ -76,7 +80,7 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
       (1 to 5).foreach(f.publisher.next)
       result.join() shouldBe List(1, 2)
     f.discardedSorted shouldBe List(3, 4, 5)
-    f.publisher.cancelled.get() shouldBe true
+    f.publisher.subscription.cancelled.get() shouldBe true
 
   test("should discard undelivered elements when the consumer is interrupted"):
     val f = Fixture()
@@ -93,7 +97,7 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
       result.cancel().discard
     f.emittedList shouldBe List(1)
     f.discardedSorted shouldBe List(2, 3, 4, 5)
-    f.publisher.cancelled.get() shouldBe true
+    f.publisher.subscription.cancelled.get() shouldBe true
 
   test("should discard all buffered elements when onDiscard throws"):
     val boom = new RuntimeException("boom") // not shared: suppressed exceptions are added to it
@@ -132,18 +136,16 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
 
   test("should cancel a second subscription"):
     val f = Fixture()
-    val secondCancelled = new AtomicBoolean(false)
+    val second = new RecordingSubscription
     supervised:
       val result = fork(f.flow.runToList())
       f.publisher.subscribed.await()
-      f.publisher.subscriber.onSubscribe(new Subscription:
-        override def request(n: Long): Unit = ()
-        override def cancel(): Unit = secondCancelled.set(true))
+      f.publisher.subscriber.onSubscribe(second)
       f.publisher.next(1)
       f.publisher.complete()
       result.join() shouldBe List(1)
-    secondCancelled.get() shouldBe true
-    f.publisher.cancelled.get() shouldBe false
+    second.cancelled.get() shouldBe true
+    f.publisher.subscription.cancelled.get() shouldBe false
 
   test("should discard an element whose send is interrupted"):
     given BufferCapacity = BufferCapacity(1)
@@ -181,12 +183,37 @@ class FlowFromPublisherDiscardTest extends AnyFunSuite with Matchers:
     f.discardedSorted shouldBe List(2)
 
   test("should cancel a subscription that arrives after the flow is cancelled"):
-    val publisher = new ManualPublisher[Int](deferOnSubscribe = true)
+    val publisher = new ManualPublisher(deferOnSubscribe = true)
     supervised:
       val result = forkCancellable(Flow.fromPublisher(publisher).runDrain())
       publisher.subscribed.await()
       result.cancel().discard
     publisher.sendOnSubscribe()
-    publisher.cancelled.get() shouldBe true
-    publisher.requested.get() shouldBe 0
+    publisher.subscription.cancelled.get() shouldBe true
+    publisher.subscription.requested.get() shouldBe 0
 end FlowFromPublisherDiscardTest
+
+private class RecordingSubscription extends Subscription:
+  val requested = new AtomicLong(0)
+  val cancelled = new AtomicBoolean(false)
+  override def request(n: Long): Unit = requested.addAndGet(n).discard
+  override def cancel(): Unit = cancelled.set(true)
+
+/** A publisher driven from the test thread. Ignores demand; supports a single subscriber. With `deferOnSubscribe`, `onSubscribe` is only
+  * called by [[sendOnSubscribe]].
+  */
+private class ManualPublisher(deferOnSubscribe: Boolean = false) extends Publisher[Int]:
+  @volatile var subscriber: Subscriber[? >: Int] = null
+  val subscription = new RecordingSubscription
+  val subscribed = new CountDownLatch(1)
+
+  override def subscribe(s: Subscriber[? >: Int]): Unit =
+    subscriber = s
+    if !deferOnSubscribe then sendOnSubscribe()
+    subscribed.countDown()
+
+  def sendOnSubscribe(): Unit = subscriber.onSubscribe(subscription)
+  def next(t: Int): Unit = subscriber.onNext(t)
+  def error(e: Throwable): Unit = subscriber.onError(e)
+  def complete(): Unit = subscriber.onComplete()
+end ManualPublisher
