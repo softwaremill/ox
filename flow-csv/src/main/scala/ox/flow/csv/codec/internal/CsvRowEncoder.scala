@@ -1,11 +1,13 @@
 package ox.flow.csv.codec.internal
 
+import ox.flow.csv.CsvException.PrinterException
 import ox.flow.csv.codec.{CsvEncoder, CsvEncoderWithNull}
 import ox.flow.csv.format.internal.macros
 
 import scala.annotation.publicInBinary
 import scala.compiletime.*
 import scala.deriving.Mirror.ProductOf
+import scala.util.control.NonFatal
 
 /** Encodes `T` into one CSV row. `null` cells are written as the format's null string. */
 private[csv] trait CsvRowEncoder[-T]:
@@ -23,38 +25,43 @@ private[csv] object CsvRowEncoder:
       val result = new Array[String | Null](size)
       var i = 0
       while i < size do
-        result(i) = encoders(i)(product.productElement(i))
+        result(i) = encodeField(encoders, i, product)
         i += 1
       IArray.unsafeFromArray(result)
     end encodeRow
   end Impl
 
-  /** For a format with no null string, where a `null` cell cannot round-trip.
+  /** For a format with no null string, where a `null` cell has no representation to be written as.
     *
-    * Only a hand-written [[CsvEncoder]] for a nullable type (`CsvEncoder[MyType | Null]`) can reach this, which is a legitimate choice —
-    * rendering a null as `"-"`, say — so it warns rather than fails, once per field position.
+    * Only a hand-written [[CsvEncoder]] for a nullable type (`CsvEncoder[MyType | Null]`) can produce one, since the derived encoders
+    * cannot. Inventing a rendering would write a cell this format could not read back, so the row is refused instead: the value does not
+    * fit the format it is being written through, which is the calling code being wrong rather than anything about the data.
     */
-  private[csv] final class NullWarningImpl[T](encoders: IArray[FieldEncoder], size: Int, typeName: String) extends CsvRowEncoder[T]:
-    private val warned = new java.util.concurrent.atomic.AtomicBoolean(false)
-
+  private[csv] final class NullRefusingImpl[T](encoders: IArray[FieldEncoder], size: Int) extends CsvRowEncoder[T]:
     def encodeRow(value: T): IArray[String | Null] =
       val product = value.asInstanceOf[Product]
       val result = new Array[String | Null](size)
       var i = 0
       while i < size do
-        val cell = encoders(i)(product.productElement(i))
-        if cell == null && !warned.get() && warned.compareAndSet(false, true) then
-          Console.err.println(
-            s"[flow-csv] $typeName field $i encoded to null, but this format defines no null string. " +
-              "The cell is written as empty and may not be read properly by this format. " +
-              "If your intention was to write null, set a null string for your format and provide a CsvEncoderWithNull."
-          )
+        val cell = encodeField(encoders, i, product)
+        if cell == null then throw PrinterException.UnexpectedNull(i)
         result(i) = cell
         i += 1
       end while
       IArray.unsafeFromArray(result)
     end encodeRow
-  end NullWarningImpl
+  end NullRefusingImpl
+
+  /** Runs one field's encoder, keeping what it throws inside [[ox.flow.csv.CsvException]].
+    *
+    * The encoder is user-written, so what it throws is not this module's vocabulary - and a printed flow carries no failures as
+    * elements, so this ends the flow either way; wrapping only keeps it in the sealed hierarchy.
+    */
+  private def encodeField(encoders: IArray[FieldEncoder], i: Int, product: Product): String | Null =
+    try encoders(i)(product.productElement(i))
+    catch
+      case e: ox.flow.csv.CsvException => throw e
+      case NonFatal(e)                 => throw PrinterException.FieldEncodeException(i, e)
 
   /** Builds a row encoder for `T`.
     *
@@ -70,7 +77,7 @@ private[csv] object CsvRowEncoder:
       new Impl[T](encoders, encoders.length)
     else
       val encoders = summonEncoders[Fields]
-      new NullWarningImpl[T](encoders, encoders.length, constValue[mir.MirroredLabel])
+      new NullRefusingImpl[T](encoders, encoders.length)
   end apply
 
   /** Per field a [[CsvEncoderWithNull]]: the format can represent a null, so a field type that may produce one must say how. Each is
