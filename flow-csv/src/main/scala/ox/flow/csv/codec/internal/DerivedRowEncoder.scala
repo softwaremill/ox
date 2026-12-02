@@ -1,6 +1,7 @@
 package ox.flow.csv.codec.internal
 
 import ox.flow.csv.CsvException.PrinterException
+import ox.flow.csv.codec.CsvRowEncoder
 import ox.flow.csv.codec.{CsvEncoder, CsvEncoderWithNull}
 import ox.flow.csv.format.internal.macros
 
@@ -10,16 +11,13 @@ import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
 /** Encodes `T` into one CSV row. `null` cells are written as the format's null string. */
-private[csv] trait CsvRowEncoder[-T]:
-  def encodeRow(value: T): IArray[String | Null]
-
 @publicInBinary
-private[csv] object CsvRowEncoder:
+private[csv] object DerivedRowEncoder:
 
   //explicit type to get over operator precedence
   private[csv] type FieldEncoder = Function1[Any, String | Null]
 
-  private[csv] final class Impl[T](encoders: IArray[FieldEncoder], size: Int) extends CsvRowEncoder[T]:
+  private[csv] final class Impl[S, T](encoders: IArray[FieldEncoder], size: Int) extends CsvRowEncoder[S, T]:
     def encodeRow(value: T): IArray[String | Null] =
       val product = value.asInstanceOf[Product]
       val result = new Array[String | Null](size)
@@ -37,7 +35,7 @@ private[csv] object CsvRowEncoder:
     * cannot. Inventing a rendering would write a cell this format could not read back, so the row is refused instead: the value does not
     * fit the format it is being written through, which is the calling code being wrong rather than anything about the data.
     */
-  private[csv] final class NullRefusingImpl[T](encoders: IArray[FieldEncoder], size: Int) extends CsvRowEncoder[T]:
+  private[csv] final class NullRefusingImpl[S, T](encoders: IArray[FieldEncoder], size: Int) extends CsvRowEncoder[S, T]:
     def encodeRow(value: T): IArray[String | Null] =
       val product = value.asInstanceOf[Product]
       val result = new Array[String | Null](size)
@@ -70,14 +68,14 @@ private[csv] object CsvRowEncoder:
     *   summoned. Writing a `null` into a format that has no null string would not round-trip, so for such a format every field must reach a
     *   cell through a plain [[CsvEncoder]].
     */
-  inline def apply[T](inline formatHasNullString: Boolean)(using mir: ProductOf[T]): CsvRowEncoder[T] =
+  inline def apply[S, T](inline formatHasNullString: Boolean)(using mir: ProductOf[T]): CsvRowEncoder[S, T] =
     type Fields = mir.MirroredElemTypes
     inline if formatHasNullString then
       val encoders = summonEncodersWithNull[Fields]
-      new Impl[T](encoders, encoders.length)
+      new Impl[S, T](encoders, encoders.length)
     else
       val encoders = summonEncoders[Fields]
-      new NullRefusingImpl[T](encoders, encoders.length)
+      new NullRefusingImpl[S, T](encoders, encoders.length)
   end apply
 
   /** Per field a [[CsvEncoderWithNull]]: the format can represent a null, so a field type that may produce one must say how. Each is
@@ -116,4 +114,4 @@ private[csv] object CsvRowEncoder:
     * note under it, rather than being replaced by one.
     */
   private inline def encoderFor[H]: CsvEncoder[H] = macros.summonEncoderOrExplain[H]
-end CsvRowEncoder
+end DerivedRowEncoder

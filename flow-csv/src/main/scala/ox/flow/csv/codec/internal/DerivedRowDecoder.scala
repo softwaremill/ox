@@ -29,7 +29,7 @@ private[csv] object DerivedRowDecoder:
                                     validatedFields: Boolean,
                                     mir: ProductOf[T]
   ) extends CsvRowDecoder[S, T]:
-    private val size = decoders.length
+    val size = decoders.length
 
     /** Reads one field, or returns what went wrong with it.
       *
@@ -114,13 +114,13 @@ private[csv] object DerivedRowDecoder:
       surplus: SurplusDataHandler[T]
   )(using
       mir: ProductOf[T]
-  ): CsvRowDecoder[S, T] =
+  ): CsvRowDecoder.Default[S, T] =
     type Fields = mir.MirroredElemTypes
     val missing: IArray[MissingDataFallback[Any] | Null] =
       inline if allowRaggedRows then summonMissingForTail[Fields] else noMissing[Fields]
     val nulls: IArray[NullFallback[Any] | Null] =
       inline if formatHasNullString then summonNulls[Fields] else noNulls[Fields]
-    new Impl[S, T](
+    val impl = new Impl[S, T](
       summonDecoders[Fields],
       missing,
       nulls,
@@ -129,6 +129,7 @@ private[csv] object DerivedRowDecoder:
       validatedFields,
       mir
     )
+    CsvRowDecoder.defaultOf[S, T](impl.size)(impl.decodeRow)
   end apply
 
   /** Builds the row decoder a format with settings `S` calls for.
@@ -137,7 +138,7 @@ private[csv] object DerivedRowDecoder:
     * names its settings type and gets the decoder they describe, so a new setting that bears on decoding is added here rather than at
     * each call site.
     */
-  private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder[S, T] =
+  private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder.Default[S, T] =
     apply[S, T](
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
@@ -146,7 +147,7 @@ private[csv] object DerivedRowDecoder:
     )
 
   /** As [[derive]], for settings that still name a surplus mode of their own. */
-  private[csv] inline def deriveWithSurplusMode[S, T](using mir: ProductOf[T]): CsvRowDecoder[S, T] =
+  private[csv] inline def deriveWithSurplusMode[S, T](using mir: ProductOf[T]): CsvRowDecoder.Default[S, T] =
     apply[S, T](
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
