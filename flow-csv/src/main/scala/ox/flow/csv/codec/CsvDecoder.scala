@@ -20,6 +20,7 @@ object CsvDecoder:
   given [T] => CsvDecoder[T] => CsvDecoder[Option[T]]:
     def decode(from: String): Option[T] = Option(summon[CsvDecoder[T]].decode(from))
 
+  //for compatibility under explicit nulls
   given [T] => CsvDecoder[T] => CsvDecoder[T | Null]:
     def decode(from: String): T | Null = summon[CsvDecoder[T]].decode(from)
 
