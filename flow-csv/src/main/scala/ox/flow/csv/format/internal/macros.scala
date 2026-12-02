@@ -169,7 +169,7 @@ private[ox] object macros:
       settings: Expr[ox.flow.csv.format.Format.Builder.Settings]
   )(using Quotes): Expr[Any] =
     import quotes.reflect.*
-    replacingSetting[S](TypeRepr.of[ox.flow.csv.format.SurplusModeSetting], TypeRepr.of[M], settings)
+    replacingSetting[S](TypeRepr.of[ox.flow.csv.format.SurplusModeSetting], TypeRepr.of[M], "surplus mode", settings)
 
   /** As [[withSurplusModeOf]], for the header mode. */
   transparent inline def withHeaderModeOf[S, H[t] <: ox.flow.csv.format.HeaderMode[t, ?]](
@@ -180,7 +180,7 @@ private[ox] object macros:
       settings: Expr[ox.flow.csv.format.Format.Builder.Settings]
   )(using Quotes): Expr[Any] =
     import quotes.reflect.*
-    replacingSetting[S](TypeRepr.of[ox.flow.csv.format.HeaderModeSetting], TypeRepr.of[H], settings)
+    replacingSetting[S](TypeRepr.of[ox.flow.csv.format.HeaderModeSetting], TypeRepr.of[H], "header mode", settings)
 
   /** A [[ox.flow.csv.format.Format.Builder]] over `S` with its one `Setting[?]` part replaced by `Setting[M]`.
     *
@@ -192,6 +192,7 @@ private[ox] object macros:
   private def replacingSetting[S: Type](using Quotes)(
       setting: quotes.reflect.TypeRepr,
       mode: quotes.reflect.TypeRepr,
+      name: String,
       settings: Expr[ox.flow.csv.format.Format.Builder.Settings]
   ): Expr[Any] =
     import quotes.reflect.*
@@ -200,9 +201,20 @@ private[ox] object macros:
       case AndType(l, r) => intersectionToList(l) ++ intersectionToList(r)
       case other         => List(other)
 
-    val keep = intersectionToList(TypeRepr.of[S]).filterNot:
-      case AppliedType(tycon, List(_)) => tycon =:= setting
-      case _                           => false
+    val parts = intersectionToList(TypeRepr.of[S])
+
+    // an abstract `S` - a type parameter of some enclosing helper - carries no parts the macro can read, so the intersection
+    // cannot be computed and the result would degrade to `Any`, surfacing far away as `value build is not a member of Any`
+    parts.find(_.typeSymbol.isAbstractType).foreach: abstractPart =>
+      report.errorAndAbort(
+        s"Type must be fully known to apply setting: $name, but ${abstractPart.show} is abstract"
+      )
+
+    // `Any` is the identity of `&`, so `Builder[Any]` is the empty seed: it names no setting, and the one below is simply added
+    val keep = parts.filterNot: part =>
+      part =:= TypeRepr.of[Any] || (part match
+        case AppliedType(tycon, List(_)) => tycon =:= setting
+        case _                           => false)
 
     val rebuilt = keep.foldRight(setting.appliedTo(mode))((part, acc) => AndType(part, acc))
 
