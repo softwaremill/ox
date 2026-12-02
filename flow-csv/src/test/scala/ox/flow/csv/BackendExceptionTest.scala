@@ -9,13 +9,13 @@ import ox.flow.csv.csvTestExtensions.*
 import ox.flow.FlowEmit
 import ox.supervised
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.format.Format
+import ox.flow.csv.codec.CsvRowDecoder
+import ox.flow.csv.format.{Format, HasMissingData}
 
 import scala.concurrent.duration.*
 
 class BackendExceptionTest extends AnyFlatSpec with Matchers:
   /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
-  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
 
 
   case class Person(name: String, age: Int)
@@ -43,19 +43,19 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     // a character after a closing quote is rejected by the lexer, before any row is formed
     val e = intercept[CsvException.ParserException.MalformedCsvException]:
       supervised:
-       Flow.fromValues("\"ann\"x,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("\"ann\"x,31\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     e.detail should include("Invalid character between encapsulated token and delimiter")
 
   it should "convert an unterminated quote to MalformedCsvException" in:
     val e = intercept[CsvException.ParserException.MalformedCsvException]:
       supervised:
-       Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     e.detail should include("EOF reached before encapsulated token finished")
 
   it should "let no Apache type escape, not even as a cause" in:
     val e = intercept[CsvException]:
       supervised:
-       Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     var current: Throwable | Null = e
     while current != null do
       current.nn.getClass.getName should not startWith "org.apache.commons.csv"
@@ -64,14 +64,14 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   it should "propagate a failure of the parsed flow unwrapped" in:
     val e = intercept[Boom]:
       supervised:
-       Flow.fromValues("ann,31\r\n").concat(Flow.failed(Boom("upstream"))).parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("ann,31\r\n").concat(Flow.failed(Boom("upstream"))).parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     e.msg shouldBe "upstream"
 
   it should "propagate a failure of the parsed flow unwrapped when it is run in a fork" in:
     // `buffer` puts an async boundary before the parse, so the failure reaches `ChannelReader` through a channel rather than inline
     val e = intercept[Throwable]:
       supervised:
-       Flow.fromValues("ann,31\r\n").concat(Flow.failed(Boom("upstream"))).buffer().parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("ann,31\r\n").concat(Flow.failed(Boom("upstream"))).buffer().parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     rootCauseOf(e) shouldBe Boom("upstream")
 
   it should "propagate a failure of a mapPar stage unwrapped" in:
@@ -80,26 +80,29 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
        Flow
         .fromValues("ann,31\r\n", "boom")
         .mapPar(2)(s => if s == "boom" then throw Boom("upstream") else s)
-        .parseCsv(Format.Rfc4180[Person]).rows
+        .parseCsv(Format.Rfc4180[Person, Person]).rows
         .runToList()
     rootCauseOf(e) shouldBe Boom("upstream")
 
   it should "propagate a failure of a merged flow unwrapped" in:
     val e = intercept[Throwable]:
       supervised:
-       Flow.fromValues("ann,31\r\n").merge(Flow.failed(Boom("upstream"))).parseCsv(Format.Rfc4180[Person]).rows.runToList()
+       Flow.fromValues("ann,31\r\n").merge(Flow.failed(Boom("upstream"))).parseCsv(Format.Rfc4180[Person, Person]).rows.runToList()
     rootCauseOf(e) shouldBe Boom("upstream")
 
   it should "leave a field decode failure as FieldDecodeException, not a backend failure" in:
     val parsed = supervised:
-      Flow.fromValues("ann,31\r\nbob,notanumber\r\n").attemptParseCsv(Format.Rfc4180[Person]).rows.runToList()
+      type Bad = CsvException.ParserException.DecodingException.RowDecodeException
+      given CsvRowDecoder[HasMissingData, Bad | Person] =
+        CsvRowDecoder.derived[HasMissingData, Person].ignoreSurplus.attempting
+      Flow.fromValues("ann,31\r\nbob,notanumber\r\n").parseCsv(Format.Rfc4180[Bad | Person, Person]).rows.runToList()
     parsed.collect { case e: CsvException.ParserException.DecodingException.RowDecodeException => e.fieldFailures.map(_.index) } shouldBe
       List(List(1))
 
   it should "propagate a downstream failure unwrapped" in:
     val e = intercept[Boom]:
       supervised:
-       Flow.fromValues("ann,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.map(_ => throw Boom("downstream")).runToList()
+       Flow.fromValues("ann,31\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows.map(_ => throw Boom("downstream")).runToList()
     e.msg shouldBe "downstream"
 
   it should "propagate a downstream failure unwrapped when downstream is asynchronous" in:
@@ -108,7 +111,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
       supervised:
        Flow
         .fromValues(manyRows)
-        .parseCsv(Format.Rfc4180[Person]).rows
+        .parseCsv(Format.Rfc4180[Person, Person]).rows
         .mapPar(4)(_ => throw Boom("downstream"))
         .runToList()
     rootCauseOf(e) shouldBe Boom("downstream")
@@ -118,7 +121,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     val source = Flow.fromValues(manyRows).onComplete(upstreamCompletions.incrementAndGet())
     intercept[Throwable]:
       supervised:
-        source.parseCsv(Format.Rfc4180[Person]).rows.mapPar(4)(_ => throw Boom("downstream")).runToList()
+        source.parseCsv(Format.Rfc4180[Person, Person]).rows.mapPar(4)(_ => throw Boom("downstream")).runToList()
     // the scope unwinds exactly once: the parse is not left running and the run does not hang
     upstreamCompletions.get() shouldBe 1
 
@@ -127,13 +130,13 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     val input = Flow.usingEmit[String]: emit =>
       emit("ann,31\r\nbob,32\r\ncat,33\r\n")
       release.await() // the source stays open; the records already read must still come through
-    try ox.timeout(5.seconds)(supervised(input.parseCsv(Format.Rfc4180[Person]).rows.take(2).runToList())) shouldBe
+    try ox.timeout(5.seconds)(supervised(input.parseCsv(Format.Rfc4180[Person, Person]).rows.take(2).runToList())) shouldBe
       List(Person("ann", 31), Person("bob", 32))
     finally release.countDown() // in case the source wasn't interrupted
 
   it should "re-parse on each run, within the scope that parsed it" in:
     supervised:
-      val flow = Flow.fromValues("ann,31\r\nbob,32\r\n").parseCsv(Format.Rfc4180[Person]).rows
+      val flow = Flow.fromValues("ann,31\r\nbob,32\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows
       flow.take(1).runToList() shouldBe List(Person("ann", 31))
       flow.runToList() shouldBe List(Person("ann", 31), Person("bob", 32))
 
@@ -145,7 +148,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     val sizes = AtomicReference[(Int, Int)]((-1, -1))
     Flow
       .fromValues(manyRows)
-      .parseCsv(Format.Rfc4180[Person])
+      .parseCsv(Format.Rfc4180[Person, Person])
       .onData: rows =>
         val first = rows.runToList().size
         // the same parse again: the records are gone, so this is not the data over
@@ -161,13 +164,13 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     // one pass, consumed through a fork: mapPar moves the work off this thread but joins before the stage ends
     val got = supervised:
       ox.timeout(10.seconds):
-        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).rows.mapPar(4)(identity).runToList()
+        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person, Person]).rows.mapPar(4)(identity).runToList()
     got shouldBe expected
 
   it should "fail when the source is malformed, as the header is read" in:
     // the parse is a description: the first record is pulled when the flow is run, so a source that cannot yield one fails there
     // rather than at the call that built it
-    val parsed = Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person])
+    val parsed = Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person, Person])
     intercept[CsvException.ParserException.MalformedCsvException] {
       parsed.rows.runToList()
     }.detail should include("EOF reached before encapsulated token finished")
@@ -178,7 +181,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   "a wrapper that consumes the parse inside" should "be a flow free of any scope" in:
     val rows: Flow[CsvException | Person] = Flow.usingEmit: emit =>
       supervised:
-        Flow.fromValues("ann,31\r\nbob,32\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToEmit(emit)
+        Flow.fromValues("ann,31\r\nbob,32\r\n").parseCsv(Format.Rfc4180[Person, Person]).rows.runToEmit(emit)
 
     rows.runToList() shouldBe List(Person("ann", 31), Person("bob", 32))
     rows.runToList() shouldBe List(Person("ann", 31), Person("bob", 32)) // again, outside any scope
@@ -186,7 +189,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   it should "run on several threads at once, from one flow value" in:
     val rows: Flow[CsvException | Person] = Flow.usingEmit: emit =>
       supervised:
-        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).rows.runToEmit(emit)
+        Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person, Person]).rows.runToEmit(emit)
 
     val expected = (1 to 200).map(i => Person(s"n$i", i)).toList
     val results = ox.timeout(10.seconds)(ox.par(List.fill(8)(() => rows.runToList())))
@@ -196,14 +199,14 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
   it should "carry the header out as an element, still free of any scope" in:
     // toFlow is exactly this: the header first, then the rows, in file order
     val all: Flow[Header | CsvException | Person] =
-      Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person]).toFlow
+      Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person, Person]).toFlow
 
     all.runToList() shouldBe List(Header(Seq("name", "age")), Person("ann", 31))
 
   "print" should "propagate a failure of the printed flow unwrapped" in:
     val e = intercept[Boom]:
       val rows = Flow.fromValues(Person("ann", 31)).concat(Flow.failed(Boom("upstream")))
-      rows.toCsvFlow.printCsv(Format.Rfc4180[Person]).runToList()
+      rows.toCsvFlow.printCsv(Format.Rfc4180[Person, Person]).runToList()
     e.msg shouldBe "upstream"
 
 end BackendExceptionTest

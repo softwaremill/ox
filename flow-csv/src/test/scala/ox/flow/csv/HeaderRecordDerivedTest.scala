@@ -7,7 +7,6 @@ import ox.flow.csv.Header
 /** [[Header.derived]] names a header after `T`'s own fields, so a printed header matches what a parser would decode back. */
 class HeaderRecordDerivedTest extends AnyWordSpec with Matchers:
   /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
-  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
 
   import HeaderRecordDerivedTest.*
 
@@ -27,7 +26,7 @@ class HeaderRecordDerivedTest extends AnyWordSpec with Matchers:
 
     "round-trip as the header of a printed file" in:
       import ox.flow.csv.codec.default.missingDataFallback.given
-      val fmt = ox.flow.csv.format.Format.Rfc4180[Person]
+      val fmt = ox.flow.csv.format.Format.Rfc4180[Person, Person]
       val csv = CsvFlow(Header.derived[Person], ox.flow.Flow.fromValues(Person("ann", 31)))
       val text = fmt.writeCsv(csv).runToList().mkString
       text should startWith("name,age")

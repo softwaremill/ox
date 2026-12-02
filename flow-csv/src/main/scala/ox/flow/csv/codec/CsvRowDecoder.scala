@@ -41,30 +41,45 @@ object CsvRowDecoder:
     /** How many cells of a row this decoder reads. */
     def size: Int
 
-    /** Answers a row wider than `T` with `f`, rather than refusing it.
+    /** Reads the first [[size]] cells, with no view on what may follow them. */
+    protected def decodeFields(row: IArray[String | Null]): T
+
+    /** What becomes of the cells past [[size]]. */
+    protected def onSurplus: (T, IArray[String | Null]) => T
+
+    final def decodeRow(row: IArray[String | Null]): T =
+      val decoded = decodeFields(row)
+      if row.length <= size then decoded else onSurplus(decoded, row.drop(size))
+
+    /** Answers a row wider than `T` with `f`.
       *
-      * Still a [[Default]], so the arity stays known and a later call replaces this answer rather than wrapping it.
+      * Replaces the previous answer rather than wrapping it - the fields are read once, and the last call is what the surplus
+      * meets - so setting the policy twice ends with the second, as setting any property twice should.
       */
     def handlingSurplus(f: (T, IArray[String | Null]) => T): Default[S, T] =
       val outer = this
       new Default[S, T]:
         def size: Int = outer.size
-        def decodeRow(row: IArray[String | Null]): T =
-          val decoded = outer.decodeRow(row)
-          if row.length <= size then decoded else f(decoded, row.drop(size))
+        protected def decodeFields(row: IArray[String | Null]): T = outer.decodeFields(row)
+        protected def onSurplus: (T, IArray[String | Null]) => T = f
 
     /** Drops the cells past `T`'s last field, whatever they hold. */
     def ignoreSurplus: Default[S, T] = handlingSurplus((decoded, _) => decoded)
+  end Default
 
   /** Builds a [[Default]] from a decode function and the arity it reads, for this library's own derivation.
     *
     * In this file because [[Default]] is sealed: the derivation lives in `codec.internal` and reaches its instance through here
     * rather than by extending the trait from another file.
     */
-  private[csv] def defaultOf[S, T](rowSize: Int)(decode: IArray[String | Null] => T): Default[S, T] =
+  private[csv] def defaultOf[S, T](rowSize: Int)(
+      decode: IArray[String | Null] => T,
+      surplus: (T, IArray[String | Null]) => T
+  ): Default[S, T] =
     new Default[S, T]:
       def size: Int = rowSize
-      def decodeRow(row: IArray[String | Null]): T = decode(row)
+      protected def decodeFields(row: IArray[String | Null]): T = decode(row)
+      protected def onSurplus: (T, IArray[String | Null]) => T = surplus
 
   extension [S, T](decoder: CsvRowDecoder[S, T])
     /** The same decoder, with a row that does not fit `T` answered rather than thrown.

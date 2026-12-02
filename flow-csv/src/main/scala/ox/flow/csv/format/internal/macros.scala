@@ -108,70 +108,7 @@ private[ox] object macros:
           )
   end headerModeTypeOf
 
-  /** The [[ox.flow.csv.codec.SurplusDataHandler]] the settings name, as [[summonHeaderMode]] does for the header mode. */
-  transparent inline def summonSurplusMode[S, T]: ox.flow.csv.codec.SurplusDataHandler[T] =
-    ${ summonSurplusModeImpl[S, T] }
-
-  def summonSurplusModeImpl[S: Type, T: Type](using Quotes): Expr[ox.flow.csv.codec.SurplusDataHandler[T]] =
-    import quotes.reflect.*
-    val modeType = surplusModeTypeOf[S, T]
-    Implicits.search(modeType) match
-      case s: ImplicitSearchSuccess =>
-        s.tree.asExprOf[ox.flow.csv.codec.SurplusDataHandler[T]]
-      case f: ImplicitSearchFailure =>
-        report.errorAndAbort(
-          s"No given instance of the surplus mode ${modeType.show} the settings name, so what becomes of a row wider than the " +
-            s"target's fields is undecided.\n\nPut one of the three in scope, or write your own:\n" +
-            s"  given SurplusDataHandler[${TypeRepr.of[T].show}] = summon[SurplusDataHandler.Ignore[${TypeRepr.of[T].show}]]      // drop the surplus, whatever it holds\n" +
-            s"  given SurplusDataHandler[${TypeRepr.of[T].show}] = summon[SurplusDataHandler.Throw[${TypeRepr.of[T].show}]]       // refuse any row that has one\n" +
-            s"  given SurplusDataHandler[${TypeRepr.of[T].show}] = summon[SurplusDataHandler.IgnoreEmpty[${TypeRepr.of[T].show}]] // drop it only where every cell is empty\n" +
-            s"  given SurplusDataHandler[${TypeRepr.of[T].show}] = (decoded, surplus, fieldNames) => ???        // decide for yourself\n\n" +
-            f.explanation
-        )
-    end match
-  end summonSurplusModeImpl
-
-  /** `M[T]` for the one `SurplusModeSetting[M]` among `S`'s parts, as [[headerModeTypeOf]] does for the header mode. */
-  private def surplusModeTypeOf[S: Type, T: Type](using Quotes): quotes.reflect.TypeRepr =
-    import quotes.reflect.*
-
-    def intersectionToList(repr: TypeRepr): List[TypeRepr] = repr.dealias match
-      case AndType(l, r) => intersectionToList(l) ++ intersectionToList(r)
-      case other         => List(other)
-
-    intersectionToList(TypeRepr.of[S])
-      .collect:
-        case AppliedType(tycon, List(m)) if tycon =:= TypeRepr.of[ox.flow.csv.format.SurplusModeSetting] =>
-          m.appliedTo(TypeRepr.of[T])
-      match
-        case mode :: Nil => mode
-        case Nil         =>
-          report.errorAndAbort(
-            "The settings carry no surplus mode. Set one with `.withSurplusMode`, or start from a seed in `Format.Builder`."
-          )
-        case several =>
-          report.errorAndAbort(
-            s"The settings carry more than one surplus mode: ${several.map(_.show).mkString(", ")}. A format has exactly one."
-          )
-  end surplusModeTypeOf
-
-  /** `S` with its surplus mode replaced by `SurplusModeSetting[M]`.
-    *
-    * A replacing setting rather than an additive one: every seed already names a mode, so intersecting a second would leave `S`
-    * carrying two and `build` would refuse it. The parts are therefore taken apart, the one that names a mode dropped, and the new
-    * one put in its place - so the last call wins, as setting a dialect's property twice should.
-    */
-  transparent inline def withSurplusModeOf[S, M[t] <: ox.flow.csv.codec.SurplusDataHandler[t]](
-      settings: ox.flow.csv.format.Format.Builder.Settings
-  ): Any = ${ withSurplusModeOfImpl[S, M]('settings) }
-
-  def withSurplusModeOfImpl[S: Type, M[t] <: ox.flow.csv.codec.SurplusDataHandler[t]: Type](
-      settings: Expr[ox.flow.csv.format.Format.Builder.Settings]
-  )(using Quotes): Expr[Any] =
-    import quotes.reflect.*
-    replacingSetting[S](TypeRepr.of[ox.flow.csv.format.SurplusModeSetting], TypeRepr.of[M], "surplus mode", settings)
-
-  /** As [[withSurplusModeOf]], for the header mode. */
+  /** `S` with its header mode replaced by `HeaderModeSetting[H]`. */
   transparent inline def withHeaderModeOf[S, H[t] <: ox.flow.csv.format.HeaderMode[t, ?]](
       settings: ox.flow.csv.format.Format.Builder.Settings
   ): Any = ${ withHeaderModeOfImpl[S, H]('settings) }

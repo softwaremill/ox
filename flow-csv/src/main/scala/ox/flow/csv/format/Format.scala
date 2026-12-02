@@ -4,7 +4,6 @@ import org.apache.commons.csv.CSVFormat.Builder as ApacheCSVBuilder
 import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVException, CSVFormat as ApacheCSVFormat, CSVRecord as ApacheCSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
 import ox.flow.csv.{CsvFlow, FullCsvFlow, Comment, CommentedHeader, Header, HeaderLike, HeadedFullCsvFlow, HeadedOptCsvFlow, HeadedCsvFlow}
-import ox.flow.csv.codec.SurplusDataHandler
 import ox.flow.csv.codec.{CsvRowDecoder, CsvRowEncoder}
 import ox.flow.csv.codec.internal.{DerivedRowDecoder, DerivedRowEncoder}
 import ox.flow.csv.format.internal.macros
@@ -81,7 +80,7 @@ object Format:
     *   [[Builder.Default]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Default[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](DefaultApache, Builder.Default)
+    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
 
   /** Standard CSV format with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -93,7 +92,7 @@ object Format:
     *   [[Builder.DefaultStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def DefaultStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       DefaultApache,
       Builder.DefaultStrict
     )
@@ -108,7 +107,7 @@ object Format:
     *   [[Builder.Rfc4180]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Rfc4180[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](Rfc4180Apache, Builder.Rfc4180)
+    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
 
   /** RFC 4180 with strict parsing - no empty column fallback for non-string columns, throws on ragged rows.
     *   - Optional header
@@ -120,7 +119,7 @@ object Format:
     *   [[Builder.Rfc4180Strict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Rfc4180Strict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](Rfc4180Apache, Builder.Rfc4180Strict)
+    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
 
   /** Microsoft Excel CSV format.
     *   - Optional header
@@ -141,7 +140,7 @@ object Format:
     *   [[Builder.Excel]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Excel[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](ExcelApache, Builder.Excel)
+    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
 
   /** Microsoft Excel CSV format with strict parsing - no empty column fallback for non-string columns, ParsingException is thrown when
     * empty string is encountered for non-string column.
@@ -156,7 +155,7 @@ object Format:
     *   [[Builder.ExcelStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def ExcelStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       ExcelApache,
       Builder.ExcelStrict
     )
@@ -171,7 +170,7 @@ object Format:
     *   [[Builder.Tdf]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Tdf[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](TdfApache, Builder.Tdf)
+    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
 
   /** Tab-delimited format (TDF) with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -184,7 +183,7 @@ object Format:
     *   [[Builder.TdfStrict]], the seed carrying these settings, to start a custom dialect from
     */
   inline def TdfStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       TdfApache,
       Builder.TdfStrict
     )
@@ -199,7 +198,7 @@ object Format:
     *   [[Builder.InformixUnload]], the seed carrying these settings, to start a custom dialect from
     */
   inline def InformixUnload[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadApache,
       Builder.InformixUnload
     )
@@ -214,7 +213,7 @@ object Format:
     *   [[Builder.InformixUnloadCsv]], the seed carrying these settings, to start a custom dialect from
     */
   inline def InformixUnloadCsv[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadCsvApache,
       Builder.InformixUnloadCsv
     )
@@ -251,7 +250,7 @@ object Format:
     *   [[Builder.MySql]], the seed carrying these settings, to start a custom dialect from
     */
   inline def MySql[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](MySqlApache, Builder.MySql)
+    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](MySqlApache, Builder.MySql)
 
   /** Oracle SQL*Loader format.
     *   - No header
@@ -264,7 +263,7 @@ object Format:
     *   [[Builder.Oracle]], the seed carrying these settings, to start a custom dialect from
     */
   inline def Oracle[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](OracleApache, Builder.Oracle)
+    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](OracleApache, Builder.Oracle)
 
   /** Default PostgreSQL CSV format used by the COPY operation.
     *   - No header
@@ -275,7 +274,7 @@ object Format:
     *   [[Builder.PostgreSqlCsv]], the seed carrying these settings, to start a custom dialect from
     */
   inline def PostgreSqlCsv[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlCsvApache,
       Builder.PostgreSqlCsv
     )
@@ -290,7 +289,7 @@ object Format:
     *   [[Builder.PostgreSqlText]], the seed carrying these settings, to start a custom dialect from
     */
   inline def PostgreSqlText[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]](
+    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlTextApache,
       Builder.PostgreSqlText
     )
@@ -392,8 +391,6 @@ object Format:
         unsafeFromSettings[S & HasNullString](self.settings.copy(nullString = Some(nullString)))
       def withRaggedRows: Builder[S & HasMissingData] = unsafeFromSettings[S & HasMissingData](self.settings)
 
-      /** Reports every field of a bad row rather than the first - see [[ValidatedFields]]. */
-      def withValidatedFields: Builder[S & ValidatedFields] = unsafeFromSettings[S & ValidatedFields](self.settings)
 
       /** Chooses how the first record is read. The mode is a type - see [[HeaderMode]] - and carries no runtime setting of its own.
         *
@@ -403,13 +400,6 @@ object Format:
       transparent inline def withHeaderMode[H[t] <: HeaderMode[t, ?]] =
         macros.withHeaderModeOf[S, H](self.settings)
 
-      /** Chooses what becomes of a row wider than the target type - see [[ox.flow.csv.codec.SurplusDataHandler]].
-        *
-        * Replaces rather than accumulates: every seed already names a mode, so the one `S` carries is dropped and `M` put in its
-        * place. The last call therefore wins, as setting a dialect's property twice should.
-        */
-      transparent inline def withSurplusMode[M[t] <: SurplusDataHandler[t]] =
-        macros.withSurplusModeOf[S, M](self.settings)
     end extension
 
     /** A [[Builder]] per predefined dialect, to start a custom format from.
@@ -422,36 +412,36 @@ object Format:
       *  Since [[Builder]] don't allow removing typed settings, this can be a starting point to build any set of settings
       */
     lazy val Seed: Builder[Any] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT).copy(ignoreEmptyLines = false))
-    lazy val Default: Builder[HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
-    lazy val DefaultStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
-    lazy val Rfc4180: Builder[HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
-    lazy val Rfc4180Strict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
+    lazy val Default: Builder[HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
+    lazy val DefaultStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.DEFAULT))
+    lazy val Rfc4180: Builder[HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
+    lazy val Rfc4180Strict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.RFC4180))
     /** Excel pads a row out to the sheet's width, so a surplus of empty cells is padding and is dropped, while one that holds a
       * value is data the target type has no room for and refuses the row. */
-    lazy val Excel: Builder[HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
-    lazy val ExcelStrict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
-    lazy val Tdf: Builder[HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
-    lazy val TdfStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
-    lazy val InformixUnload: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD))
-    lazy val InformixUnloadCsv: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD_CSV))
+    lazy val Excel: Builder[HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
+    lazy val ExcelStrict: Builder[HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.EXCEL))
+    lazy val Tdf: Builder[HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
+    lazy val TdfStrict: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.TDF))
+    lazy val InformixUnload: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD))
+    lazy val InformixUnloadCsv: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.INFORMIX_UNLOAD_CSV))
     /** For writing CSV that `mongoimport` will read. A header is optional: `--headerline` takes the names from the file, while
       * `--fields`/`--fieldFile` supplies them out of band and expects pure data - `None` targets the second.
       */
-    lazy val MongoDbCsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
+    lazy val MongoDbCsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbCsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
+    lazy val MongoDbCsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
     /** For writing CSV that `mongoimport` will read. A header is optional: `--headerline` takes the names from the file, while
       * `--fields`/`--fieldFile` supplies them out of band and expects pure data - `None` targets the second.
       */
-    lazy val MongoDbTsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
+    lazy val MongoDbTsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbTsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
-    lazy val MySql: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MYSQL))
-    lazy val Oracle: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.ORACLE))
-    lazy val PostgreSqlCsv: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_CSV))
-    lazy val PostgreSqlText: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_TEXT))
+    lazy val MongoDbTsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
+    lazy val MySql: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MYSQL))
+    lazy val Oracle: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.ORACLE))
+    lazy val PostgreSqlCsv: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_CSV))
+    lazy val PostgreSqlText: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_TEXT))
     //format: on
     private final class Instance[S](@publicInBinary val settings: Settings) extends Builder[S]
 
@@ -601,13 +591,21 @@ object Format:
 
   /** `decoder`, reading records rather than cells, so that a row which cannot be read says which line it was.
     *
-    * The decoder is handed cells and knows neither the line nor that it should report one; this is where both are known. It wraps
-    * the plain decoder rather than a catching one, so that the failure is still a throw when it passes through here - a catching
-    * decoder would already have turned it into a value.
+    * The decoder is handed cells and knows neither the line nor that it should report one; this is where both are known, so this
+    * is where a failure is given its position. A decoder that answers with the failure rather than throwing it - see
+    * [[ox.flow.csv.codec.CsvRowDecoder.attempting]] - has already made it a value by the time it arrives, so the value is filled
+    * in too: otherwise a carried failure would report no line at all, which is the one thing it most needs to say.
     */
   private def perRecord[S, R](decoder: CsvRowDecoder[S, R]): ApacheCSVRecord => R = record =>
     val cells = cellsOf(record)
-    try decoder.decodeRow(cells)
+    try
+      decoder.decodeRow(cells) match
+        // `at` answers a RowDecodeException, which is one of `R`'s own cases here: this branch is only reached where the decoder
+        // answered with one, so the result it produces fits where the original did
+        case e: RowDecodeException =>
+          e.at(record.getRecordNumber, cells) match
+            case placed: R @unchecked => placed
+        case other => other
     catch case e: RowDecodeException => throw e.at(record.getRecordNumber, cells)
 
 

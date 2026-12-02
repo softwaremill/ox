@@ -3,7 +3,7 @@ package ox.flow.csv.codec.internal
 import ox.flow.csv.CsvException.ParserException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException.FieldFailure.FieldDecodeException
-import ox.flow.csv.codec.{CsvDecoder, CsvRowDecoder, MissingDataFallback, NullFallback, SurplusDataHandler}
+import ox.flow.csv.codec.{CsvDecoder, CsvRowDecoder, MissingDataFallback, NullFallback}
 
 import scala.annotation.publicInBinary
 import scala.compiletime.*
@@ -24,9 +24,6 @@ private[csv] object DerivedRowDecoder:
                                     decoders: IArray[CsvDecoder[Any]],
                                     missing: IArray[MissingDataFallback[Any] | Null],
                                     nulls: IArray[NullFallback[Any] | Null],
-                                    surplus: SurplusDataHandler[T],
-                                    fieldNames: Seq[String],
-                                    validatedFields: Boolean,
                                     mir: ProductOf[T]
   ) extends CsvRowDecoder[S, T]:
     val size = decoders.length
@@ -66,26 +63,13 @@ private[csv] object DerivedRowDecoder:
       var i = 0
       while i < size do
         decodeField(row, i) match
-          case Left(e) =>
-            failures = e :: failures
-            // without ValidatedFields the row is refused on the first field that fails, so the rest are never read
-            if !validatedFields then i = size
+          case Left(e) => failures = e :: failures
           case Right(value) => result(i) = value
         i += 1
       end while
 
       failures match
-        case Nil =>
-          val decoded = mir.fromProduct(Tuple.fromArray(result))
-          if row.length <= size then decoded
-          else
-            // what becomes of the extra cells is the handler's business - dropped unless an instance says otherwise
-            // whatever the handler raises is its own answer rather than this module's vocabulary, so all of it is wrapped alike
-            try surplus.withSurplus(decoded, row.drop(size), fieldNames)
-            catch
-              case NonFatal(e) =>
-                // no line number here: this reads cells, and which record they came from is the format's to say
-                throw RowDecodeException(Nil, -1, row, RowDecodeException.SurplusDecodeException(e))
+        case Nil => mir.fromProduct(Tuple.fromArray(result))
         case all =>
           val inOrder = all.reverse
           throw RowDecodeException(inOrder, -1, row, inOrder.head)
@@ -95,7 +79,8 @@ private[csv] object DerivedRowDecoder:
 
   /** Builds a row decoder for `T`.
     *
-    * A row wider than `T` is always resolved by a [[SurplusDataHandler]], which drops the extra cells unless an instance says otherwise.
+    * A row wider than `T` is refused, unless a combinator on the result says otherwise - see
+    * [[ox.flow.csv.codec.CsvRowDecoder.Default.ignoreSurplus]]. Every field of a bad row is read, so the failures arrive together.
     *
     * The first field is never missing. A record always has at least one cell: an empty line either does not reach us at all (the format
     * ignores empty lines) or arrives as a single empty cell, so only the fields after it can be absent.
@@ -109,9 +94,7 @@ private[csv] object DerivedRowDecoder:
     */
   private [csv] inline def apply[S, T](
       inline formatHasNullString: Boolean,
-      inline allowRaggedRows: Boolean,
-      inline validatedFields: Boolean,
-      surplus: SurplusDataHandler[T]
+      inline allowRaggedRows: Boolean
   )(using
       mir: ProductOf[T]
   ): CsvRowDecoder.Default[S, T] =
@@ -120,16 +103,20 @@ private[csv] object DerivedRowDecoder:
       inline if allowRaggedRows then summonMissingForTail[Fields] else noMissing[Fields]
     val nulls: IArray[NullFallback[Any] | Null] =
       inline if formatHasNullString then summonNulls[Fields] else noNulls[Fields]
-    val impl = new Impl[S, T](
-      summonDecoders[Fields],
-      missing,
-      nulls,
-      surplus,
-      ox.flow.csv.format.internal.macros.fieldLabels[T](using mir).toSeq,
-      validatedFields,
-      mir
+    val impl = new Impl[S, T](summonDecoders[Fields], missing, nulls, mir)
+    // a wide row is refused unless a combinator says otherwise - see CsvRowDecoder.Default.ignoreSurplus
+    CsvRowDecoder.defaultOf[S, T](impl.size)(
+      impl.decodeRow,
+      (_, surplusCells) =>
+        throw RowDecodeException(
+          Nil,
+          -1,
+          IArray.empty,
+          RowDecodeException.SurplusDecodeException(
+            RowDecodeException.SurplusDecodeException.TooManyColumns(impl.size, impl.size + surplusCells.length)
+          )
+        )
     )
-    CsvRowDecoder.defaultOf[S, T](impl.size)(impl.decodeRow)
   end apply
 
   /** Builds the row decoder a format with settings `S` calls for.
@@ -141,18 +128,7 @@ private[csv] object DerivedRowDecoder:
   private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder.Default[S, T] =
     apply[S, T](
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.ValidatedFields],
-      SurplusDataHandler.Ignore.instance[T]
-    )
-
-  /** As [[derive]], for settings that still name a surplus mode of their own. */
-  private[csv] inline def deriveWithSurplusMode[S, T](using mir: ProductOf[T]): CsvRowDecoder.Default[S, T] =
-    apply[S, T](
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.ValidatedFields],
-      ox.flow.csv.format.internal.macros.summonSurplusMode[S, T]
+      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData]
     )
 
   /** Each typeclass is widened by subtyping while the field type is still known, so the tables need no cast. */

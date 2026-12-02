@@ -35,26 +35,48 @@ object HeaderMode:
 
   /** The first record is the header, even where it would have parsed as data - the shape `ForceHeaderSized` parses to.
     *
-    * The record is squared to `T`'s arity: `size` is read off `T` rather than passed in, so a header is as wide as the type it
-    * heads whatever the file holds.
+    * A header is as wide as the record it came from. Where `size` says otherwise it is squared to that instead, which is what a
+    * decoder that knows `T`'s arity asks for: a header then has a name per field whatever the file holds. `T` itself is not
+    * consulted, so a parse into something with no arity - a union carrying failures, a sum type - has a header all the same.
     */
-  final class ForceHeaderSized[T] @scala.annotation.publicInBinary private (size: Int) extends HeaderMode[T, Header]:
+  final class ForceHeaderSized[T] @scala.annotation.publicInBinary private (size: Option[Int]) extends HeaderMode[T, Header]:
     def decode(cells: IArray[String | Null], decodeRow: IArray[String | Null] => T): Header =
-      Header(cells.map(c => if c == null then "" else c.nn).padTo(size, "").take(size).toSeq)
+      val names = cells.map(c => if c == null then "" else c.nn)
+      Header(size.fold(names.toSeq)(n => names.padTo(n, "").take(n).toSeq))
 
-  object ForceHeaderSized:
-    inline given [T] => (mir: ProductOf[T]) => ForceHeaderSized[T] = ForceHeaderSized[T](fieldLabels[T](using mir).length)
+  /** The fallback for a `T` with no product shape, below [[ForceHeaderSized.fromProduct]] in priority. */
+  sealed trait LowPriorityForceHeaderSized:
+    given ofAnyWidth: [T] => ForceHeaderSized[T] = ForceHeaderSized.ofRecordWidth[T]
+
+  object ForceHeaderSized extends LowPriorityForceHeaderSized:
+    /** Squared to `T`'s arity where it has one. */
+    inline given fromProduct: [T] => (mir: ProductOf[T]) => ForceHeaderSized[T] =
+      ForceHeaderSized[T](Some(fieldLabels[T](using mir).length))
+
+    /** As wide as the record, for a `T` with no arity to square to. */
+    def ofRecordWidth[T]: ForceHeaderSized[T] = ForceHeaderSized[T](None)
 
   /** Tries the first record as data and falls back to a header when it does not fit - the shape `DataOrElseHeader` parses to.
     *
-    * A non-fatal failure from `decodeRow` is the signal, so a row that happens to parse as data is data: a header of all-`String` names
-    * over an all-`String` `T` is indistinguishable from a data row and is read as one.
+    * A non-fatal failure is the signal, so a row that happens to parse as data is data: a header of all-`String` names over an
+    * all-`String` `T` is indistinguishable from a data row and is read as one.
+    *
+    * `probe` is what decides, and it is not the decoder the rows go through. A decoder that answers with its failures rather than
+    * throwing them - see [[ox.flow.csv.codec.CsvRowDecoder.attempting]] - would call every first record data, since it never fails;
+    * the probe throws, so the question can still be asked. Where the rows' decoder throws anyway the two are the same.
     */
-  final class DataOrElseHeader[T] private (asHeader: ForceHeaderSized[T]) extends HeaderMode[T, Header | T]:
+  final class DataOrElseHeader[T] private (asHeader: ForceHeaderSized[T], probe: Option[IArray[String | Null] => Any])
+      extends HeaderMode[T, Header | T]:
     def decode(cells: IArray[String | Null], decodeRow: IArray[String | Null] => T): Header | T =
-      try summon[ForceData[T]].decode(cells, decodeRow)
+      try
+        probe.foreach(_.apply(cells))
+        decodeRow(cells)
       catch case NonFatal(_) => asHeader.decode(cells, decodeRow)
 
   object DataOrElseHeader:
-    given [T] => (asHeader: ForceHeaderSized[T]) => DataOrElseHeader[T] = DataOrElseHeader[T](asHeader)
+    given [T] => (asHeader: ForceHeaderSized[T]) => DataOrElseHeader[T] = DataOrElseHeader[T](asHeader, None)
+
+    /** Decides with `probe` rather than with the rows' own decoder. */
+    def probingWith[T](asHeader: ForceHeaderSized[T], probe: IArray[String | Null] => Any): DataOrElseHeader[T] =
+      DataOrElseHeader[T](asHeader, Some(probe))
 end HeaderMode

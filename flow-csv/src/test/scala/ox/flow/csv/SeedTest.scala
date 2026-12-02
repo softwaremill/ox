@@ -3,7 +3,6 @@ package ox.flow.csv
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
-import ox.flow.csv.codec.SurplusDataHandler
 import ox.flow.csv.format.{Format, HeaderMode}
 import ox.supervised
 
@@ -13,16 +12,14 @@ class SeedTest extends AnyFlatSpec with Matchers:
   "Builder.Seed" should "build once both required modes are set" in:
     val fmt = Format.Builder.Seed
       .withHeaderMode[HeaderMode.ForceData]
-      .withSurplusMode[SurplusDataHandler.Ignore]
-      .build[Row]
+      .build[Row, Row, Any]
     supervised:
       fmt.parseCsv(Flow.fromValues("x,y\n")).toFlow.runToList() shouldBe List(Row("x", "y"))
 
   it should "not ignore empty lines, the marker being absent from its type" in:
     val fmt = Format.Builder.Seed
       .withHeaderMode[HeaderMode.ForceData]
-      .withSurplusMode[SurplusDataHandler.Ignore]
-      .build[Single]
+      .build[Single, Single, Any]
     supervised:
       fmt.parseCsv(Flow.fromValues("x\n\ny\n")).toFlow.runToList() shouldBe List(Single("x"), Single(""), Single("y"))
 

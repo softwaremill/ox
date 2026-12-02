@@ -4,7 +4,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.CsvRowDecoder
-import ox.flow.csv.codec.internal.CsvRowEncoder
+import ox.flow.csv.codec.CsvRowEncoder
+import ox.flow.csv.codec.internal.DerivedRowEncoder
 import ox.flow.csv.format.{CsvFormatOf, Format}
 import ox.supervised
 import scala.compiletime.testing.typeCheckErrors
@@ -39,4 +40,4 @@ object InOutFormatTest:
 
   /** Decodes to `Row | Bad`, prints only `Row`. */
   val fmt: CsvFormatOf[CsvFlow, Row | Bad, Row] =
-    Format.noHeaderFormat[Row | Bad, Row, Any](raw, settings, failingDecoder, CsvRowEncoder[Row](formatHasNullString = false))
+    Format.noHeaderFormat[Row | Bad, Row, Any](raw, settings, failingDecoder, DerivedRowEncoder[Any, Row](formatHasNullString = false))

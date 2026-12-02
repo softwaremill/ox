@@ -4,9 +4,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.codec.SurplusDataHandler
 import ox.flow.csv.codec.internal.DerivedRowDecoder
-import ox.flow.csv.codec.internal.CsvRowEncoder
+import ox.flow.csv.codec.internal.DerivedRowEncoder
 import ox.flow.csv.format.{Format, HeaderMode}
 
 /** A parse hands back a flow whose element carries a header already read and rows still to come, so those rows are valid only while
@@ -18,7 +17,6 @@ import ox.flow.csv.format.{Format, HeaderMode}
   */
 class ToFlowTest extends AnyFlatSpec with Matchers:
   /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
-  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
 
   private case class Row(a: String, b: String)
 
@@ -36,9 +34,9 @@ class ToFlowTest extends AnyFlatSpec with Matchers:
   // nothing here goes through the inline builder, whose macro reads the mode out of the settings type instead.
   private val settings = Format.Builder.Rfc4180.settings
   private val raw = Format.RawCsvFormat.fromSettingsValidated(settings)
-  private val decoder =
-    DerivedRowDecoder[Any, Row](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Row]])
-  private val encoder = CsvRowEncoder[Row](formatHasNullString = false)
+  private val decoder = DerivedRowDecoder.derive[Any, Row].ignoreSurplus
+  private val encoder = DerivedRowEncoder[Any, Row](formatHasNullString = false)
+
   private def forced =
     Format.forcedHeaderFormat[Row, Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeaderSized[Row]])
 
@@ -82,7 +80,7 @@ class ToFlowTest extends AnyFlatSpec with Matchers:
     // an Int second column, so "a,b" cannot parse as a row and is taken as the header instead
     val out = Flow
       .fromValues((1 to 10).map(i => s"x$i,$i").mkString("a,b\n", "\n", "\n"))
-      .parseCsv(Format.Rfc4180[WithInt])
+      .parseCsv(Format.Rfc4180[WithInt, WithInt])
       .toFlow
       .runToList()
     out.head shouldBe header

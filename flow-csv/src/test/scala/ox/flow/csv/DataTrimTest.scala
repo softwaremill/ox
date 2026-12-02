@@ -11,9 +11,7 @@ import ox.flow.csv.format.ParserFormat
 
 /** What the predefined formats do with a row wider than `Plain`.
   *
-  * Every one of them names [[ox.flow.csv.codec.SurplusDataHandler.Ignore]], so the surplus is dropped whatever it holds - which is
   * what these pin. The three handlers themselves, and a format built around one of the others, are
-  * [[ox.flow.csv.SurplusDataHandlerTest]]'s subject.
   *
   * A surplus on the *first* record is not reached at all under [[ox.flow.csv.format.HeaderMode.DataOrElseHeader]]: a row that fails
   * to decode is read as the header instead, so each case below puts the wide row second.
@@ -31,16 +29,16 @@ class DataTrimTest extends AnyWordSpec with Matchers:
   "a predefined format" should:
 
     "drop a surplus that holds a value" in:
-      parse(Format.Rfc4180[Plain], "a,1\r\nb,2,surplus\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
+      parse(Format.Rfc4180[Plain, Plain], "a,1\r\nb,2,surplus\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
 
     "drop a surplus of empty cells, as sheet-width padding leaves behind" in:
-      parse(Format.Excel[Plain], "a,1\r\nb,2,,\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
+      parse(Format.Excel[Plain, Plain], "a,1\r\nb,2,,\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
 
     "drop several surplus cells" in:
-      parse(Format.Rfc4180[Plain], "a,1\r\nb,2,x,y,z\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
+      parse(Format.Rfc4180[Plain, Plain], "a,1\r\nb,2,x,y,z\r\n") shouldBe List(Plain("a", 1), Plain("b", 2))
 
     "still decode a row of the exact width" in:
-      parse(Format.Excel[Plain], "a,1\r\n") shouldBe List(Plain("a", 1))
+      parse(Format.Excel[Plain, Plain], "a,1\r\n") shouldBe List(Plain("a", 1))
 
 end DataTrimTest
 
