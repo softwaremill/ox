@@ -40,12 +40,12 @@ class ToFlowTest extends AnyFlatSpec with Matchers:
     DerivedRowDecoder[Any, Row](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Row]])
   private val encoder = CsvRowEncoder[Row](formatHasNullString = false)
   private def forced =
-    Format.forcedHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeaderSized[Row]])
+    Format.forcedHeaderFormat[Row, Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeaderSized[Row]])
 
-  private def noHead = Format.noHeaderFormat[Row, Any](raw, settings, decoder, encoder)
+  private def noHead = Format.noHeaderFormat[Row, Row, Any](raw, settings, decoder, encoder)
 
   private def optional =
-    Format.optionalHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.DataOrElseHeader[Row]])
+    Format.optionalHeaderFormat[Row, Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.DataOrElseHeader[Row]])
 
   "a forced-header parse" should "give the header, then every row" in:
     val out = forced.parseCsv(Flow.fromValues(headedText)).toFlow.runToList()

@@ -20,7 +20,16 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-type CsvFormat[Repr[_], T] = ParserFormat[Repr, T] & PrinterFormat[Repr[T]]
+/** A format that both parses and prints.
+  *
+  * `Out` is what a parse yields and `In` what a print takes: they differ where a decoder carries its failures as elements, since a
+  * printer is handed data and can be given no failure to write. Where they are the same type the two halves meet, which is the
+  * common case - see the one-parameter [[CsvFormat]] below.
+  */
+type CsvFormatOf[Repr[_], Out, In] = ParserFormat[Repr, Out] & PrinterFormat[Repr[In]]
+
+/** A format whose parse and print are over the same type. */
+type CsvFormat[Repr[_], T] = CsvFormatOf[Repr, T, T]
 
 sealed trait ParserFormat[Repr[_], T]:
   /** Parses `data` into this format's representation, [[data]] is expected to contain line separators coherent with format.
@@ -681,13 +690,13 @@ object Format:
       end try
   end printRows
 
-  private final class OptionalHeaderFormat[T, S](
+  private final class OptionalHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header | T]
-  ) extends ParserFormat[HeadedOptCsvFlow, T] with PrinterFormat[HeadedOptCsvFlow[T]]:
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In],
+      firstRowOf: HeaderMode[Out, Header | Out]
+  ) extends ParserFormat[HeadedOptCsvFlow, Out] with PrinterFormat[HeadedOptCsvFlow[In]]:
 
     /** No comment marker is wired into parsing yet, so the stream carries none and the rows are `T` alone.
       *
@@ -698,9 +707,9 @@ object Format:
 
     def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
-    def parseCsv(data: Flow[String]): HeadedOptCsvFlow[T] = parseWith(data, perRecord(rowDecoder))
+    def parseCsv(data: Flow[String]): HeadedOptCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
-    def attemptParseCsv(data: Flow[String]): HeadedOptCsvFlow[RowDecodeException | T] =
+    def attemptParseCsv(data: Flow[String]): HeadedOptCsvFlow[RowDecodeException | Out] =
       parseWith(data, perRecordCatching(rowDecoder))
 
     /** The parse both forms share.
@@ -721,7 +730,7 @@ object Format:
     /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
       * records are pulled inside that element rather than the pair being taken out of it.
       */
-    def writeCsv(data: HeadedOptCsvFlow[T]): Flow[String] =
+    def writeCsv(data: HeadedOptCsvFlow[In]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
@@ -773,28 +782,28 @@ object Format:
         end try
   end splitFirstRecord
 
-  private final class NoHeaderFormat[T, S](
+  private final class NoHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T]
-  ) extends ParserFormat[CsvFlow, T]
-      with PrinterFormat[CsvFlow[T]]:
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In]
+  ) extends ParserFormat[CsvFlow, Out]
+      with PrinterFormat[CsvFlow[In]]:
 
     /** No header, so nothing has to be read before the rows: this is a description, needing no scope of its own. */
     def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
 
     def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
-    def parseCsv(data: Flow[String]): CsvFlow[T] = parseWith(data, perRecord(rowDecoder))
+    def parseCsv(data: Flow[String]): CsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
-    def attemptParseCsv(data: Flow[String]): CsvFlow[RowDecodeException | T] =
+    def attemptParseCsv(data: Flow[String]): CsvFlow[RowDecodeException | Out] =
       parseWith(data, perRecordCatching(rowDecoder))
 
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): CsvFlow[R] =
       ox.flow.csv.CsvFlow(parseRows(format, data).map(decode))
 
-    def writeCsv(data: CsvFlow[T]): Flow[String] =
+    def writeCsv(data: CsvFlow[In]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
@@ -803,13 +812,13 @@ object Format:
   end NoHeaderFormat
 
   /** The first record is always the header, never data - unlike [[OptionalHeaderFormat]], which tries to parse it first. */
-  private final class ForcedHeaderFormat[T, S](
+  private final class ForcedHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header]
-  ) extends ParserFormat[HeadedCsvFlow, T] with PrinterFormat[HeadedCsvFlow[T]]:
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In],
+      firstRowOf: HeaderMode[Out, Header]
+  ) extends ParserFormat[HeadedCsvFlow, Out] with PrinterFormat[HeadedCsvFlow[In]]:
 
     /** The first record is the header, always - it is never tried as data first. A header is in the result type, so there is no shape
       * this can return without one.
@@ -822,12 +831,12 @@ object Format:
 
     def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
-    def parseCsv(data: Flow[String]): HeadedCsvFlow[T] = parseWith(data, perRecord(rowDecoder))
+    def parseCsv(data: Flow[String]): HeadedCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
     /** The first record is read as a header whatever it holds, so nothing about it is carried among the rows: only the rows after
       * it can be a [[RowDecodeException]].
       */
-    def attemptParseCsv(data: Flow[String]): HeadedCsvFlow[RowDecodeException | T] =
+    def attemptParseCsv(data: Flow[String]): HeadedCsvFlow[RowDecodeException | Out] =
       parseWith(data, perRecordCatching(rowDecoder))
 
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedCsvFlow[R] =
@@ -843,7 +852,7 @@ object Format:
     /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. As for the
       * optional-header shape, each element's rows are pulled where they are live.
       */
-    def writeCsv(data: HeadedCsvFlow[T]): Flow[String] =
+    def writeCsv(data: HeadedCsvFlow[In]): Flow[String] =
       printRows(
         format,
         Flow.usingEmit: emit =>
@@ -856,39 +865,39 @@ object Format:
   end ForcedHeaderFormat
 
   @publicInBinary
-  private[csv] def optionalHeaderFormat[T, S](
+  private[csv] def optionalHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header | T]
-  ): CsvFormat[HeadedOptCsvFlow, T] =
-    new OptionalHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In],
+      firstRowOf: HeaderMode[Out, Header | Out]
+  ): CsvFormatOf[HeadedOptCsvFlow, Out, In] =
+    new OptionalHeaderFormat[Out, In, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
 
   @publicInBinary
-  private[csv] def noHeaderFormat[T, S](
+  private[csv] def noHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T]
-  ): CsvFormat[CsvFlow, T] =
-    new NoHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder)
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In]
+  ): CsvFormatOf[CsvFlow, Out, In] =
+    new NoHeaderFormat[Out, In, S](format, settings, rowDecoder, rowEncoder)
 
   @publicInBinary
-  private[csv] def forcedHeaderFormat[T, S](
+  private[csv] def forcedHeaderFormat[Out, In, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[S, T],
-      rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header]
-  ): CsvFormat[HeadedCsvFlow, T] =
-    new ForcedHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
+      rowDecoder: CsvRowDecoder[S, Out],
+      rowEncoder: CsvRowEncoder[In],
+      firstRowOf: HeaderMode[Out, Header]
+  ): CsvFormatOf[HeadedCsvFlow, Out, In] =
+    new ForcedHeaderFormat[Out, In, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
 
   private[csv] inline def optionalHeader[T, S](format: RawCsvFormat, builder: Builder[S])(using
       mir: ProductOf[T]
   ): CsvFormat[HeadedOptCsvFlow, T] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    optionalHeaderFormat[T, S](
+    optionalHeaderFormat[T, T, S](
       format,
       builder.settings,
       DerivedRowDecoder.deriveWithSurplusMode[S, T],
@@ -901,7 +910,7 @@ object Format:
       mir: ProductOf[T]
   ): CsvFormat[CsvFlow, T] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    noHeaderFormat[T, S](
+    noHeaderFormat[T, T, S](
       format,
       builder.settings,
       DerivedRowDecoder.deriveWithSurplusMode[S, T],
@@ -913,7 +922,7 @@ object Format:
       mir: ProductOf[T]
   ): CsvFormat[HeadedCsvFlow, T] =
     inline val hasNullString = macros.isSubtypeOf[S, HasNullString]
-    forcedHeaderFormat[T, S](
+    forcedHeaderFormat[T, T, S](
       format,
       builder.settings,
       DerivedRowDecoder.deriveWithSurplusMode[S, T],
