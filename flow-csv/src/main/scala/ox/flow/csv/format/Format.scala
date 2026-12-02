@@ -47,18 +47,6 @@ sealed trait ParserFormat[Repr[_], T]:
     */
   def parseCsv(data: Flow[String]): Repr[T]
 
-  /** As [[parseCsv]], but failures to represent raw rows as typed `T` are encoded as [[RowDecodeException]] values
-    *
-    * Following exceptions are not represented as data and can fail the stream when its run
-   * @throws CsvException.ParserException.MalformedCsvException
-   *   if the text is not well-formed CSV
-   * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
-   *   if the header cannot be read
-   * @throws java.io.IOException
-   *   if reading the text fails
-    */
-  def attemptParseCsv(data: Flow[String]): Repr[RowDecodeException | T]
-
   /** Same as [[parseCsv]] but line separators are filled by format at end of each element of input flow
    *
    * When run, any failure fails stream with one of following exceptions:
@@ -74,18 +62,6 @@ sealed trait ParserFormat[Repr[_], T]:
    * */
   def parseCsvLines(data: Flow[String]): Repr[T]
 
-  /** As [[attemptParseCsv]], but line separators are filled by format at end of each element of input flow
-   *
-   * Following exceptions are not represented as data and can fail the stream when its run
-   *
-   * @throws CsvException.ParserException.MalformedCsvException
-   *   if the text is not well-formed CSV
-   * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
-   *   if the header cannot be read
-   * @throws java.io.IOException
-   *   if reading the text fails
-   * */
-  def attemptParseCsvLines(data: Flow[String]): Repr[RowDecodeException | T]
 end ParserFormat
 
 sealed trait PrinterFormat[-Repr]:
@@ -634,16 +610,6 @@ object Format:
     try decoder.decodeRow(cells)
     catch case e: RowDecodeException => throw e.at(record.getRecordNumber, cells)
 
-  /** As [[perRecord]], with the failure returned rather than thrown - what [[ParserFormat.attemptParseCsv]] carries.
-    *
-    * The catch is here rather than around a catching decoder so that [[perRecord]] has already said which line the row was: a
-    * decoder that returns its failure never throws, and nothing downstream could fill the position in.
-    */
-  private def perRecordCatching[S, R](decoder: CsvRowDecoder[S, R]): ApacheCSVRecord => RowDecodeException | R =
-    val decode = perRecord(decoder)
-    record =>
-      try decode(record)
-      catch case e: RowDecodeException => e
 
   private def adaptExceptions[T](body: => T): T =
     try body
@@ -699,12 +665,9 @@ object Format:
       */
     def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
 
-    def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
     def parseCsv(data: Flow[String]): HeadedOptCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
-    def attemptParseCsv(data: Flow[String]): HeadedOptCsvFlow[RowDecodeException | Out] =
-      parseWith(data, perRecordCatching(rowDecoder))
 
     /** The parse both forms share.
       *
@@ -803,12 +766,9 @@ object Format:
     /** No header, so nothing has to be read before the rows: this is a description, needing no scope of its own. */
     def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
 
-    def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
     def parseCsv(data: Flow[String]): CsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
-    def attemptParseCsv(data: Flow[String]): CsvFlow[RowDecodeException | Out] =
-      parseWith(data, perRecordCatching(rowDecoder))
 
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): CsvFlow[R] =
       ox.flow.csv.CsvFlow(parseRows(format, data).map(decode))
@@ -839,15 +799,12 @@ object Format:
       */
     def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
 
-    def attemptParseCsvLines(data: Flow[String]) = attemptParseCsv(terminateLines(data, settings.recordSeparator))
 
     def parseCsv(data: Flow[String]): HeadedCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
 
     /** The first record is read as a header whatever it holds, so nothing about it is carried among the rows: only the rows after
       * it can be a [[RowDecodeException]].
       */
-    def attemptParseCsv(data: Flow[String]): HeadedCsvFlow[RowDecodeException | Out] =
-      parseWith(data, perRecordCatching(rowDecoder))
 
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedCsvFlow[R] =
       ox.flow.csv.HeadedCsvFlow.wrap:

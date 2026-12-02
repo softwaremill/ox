@@ -3,7 +3,6 @@ package ox.flow.csv
 import ox.Ox
 import ox.flow.Flow
 import ox.flow.csv.Header
-import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
 import ox.flow.csv.format.{ParserFormat, PrinterFormat}
 
 /** Writes `f` as CSV text, one element of the resulting flow per record.
@@ -61,14 +60,6 @@ extension [Repr[_], T](f: Flow[String]) def parseCsv(fmt: ParserFormat[Repr, T])
   * format's own.
   */
 extension [Repr[_], T](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[Repr, T]): Repr[T] = fmt.parseCsvLines(f)
-
-/** Parses this flow as CSV, carrying a row that does not fit among the rows - see [[ParserFormat.attemptParseCsv]]. */
-extension [Repr[_], T](f: Flow[String])
-  def attemptParseCsv(fmt: ParserFormat[Repr, T]): Repr[RowDecodeException | T] = fmt.attemptParseCsv(f)
-
-/** As [[attemptParseCsv]], taking each element to be one line - see [[ParserFormat.attemptParseCsvLines]]. */
-extension [Repr[_], T](f: Flow[String])
-  def attemptParseCsvLines(fmt: ParserFormat[Repr, T]): Repr[RowDecodeException | T] = fmt.attemptParseCsvLines(f)
 
 extension [T](rows: Flow[T])
   def toCsvFlow: CsvFlow[T] = CsvFlow(rows)
