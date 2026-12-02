@@ -79,8 +79,8 @@ object Format:
     * @see
     *   [[Builder.Default]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Default[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
+  inline def Default[Dec, Enc](using rowDecoder: CsvRowDecoder[HasMissingData, Dec], rowEncoder: CsvRowEncoder[HasMissingData, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](DefaultApache, Builder.Default)
 
   /** Standard CSV format with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -91,8 +91,8 @@ object Format:
     * @see
     *   [[Builder.DefaultStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def DefaultStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+  inline def DefaultStrict[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       DefaultApache,
       Builder.DefaultStrict
     )
@@ -106,8 +106,8 @@ object Format:
     * @see
     *   [[Builder.Rfc4180]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Rfc4180[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
+  inline def Rfc4180[Dec, Enc](using rowDecoder: CsvRowDecoder[HasMissingData, Dec], rowEncoder: CsvRowEncoder[HasMissingData, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180)
 
   /** RFC 4180 with strict parsing - no empty column fallback for non-string columns, throws on ragged rows.
     *   - Optional header
@@ -118,8 +118,8 @@ object Format:
     * @see
     *   [[Builder.Rfc4180Strict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Rfc4180Strict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
+  inline def Rfc4180Strict[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](Rfc4180Apache, Builder.Rfc4180Strict)
 
   /** Microsoft Excel CSV format.
     *   - Optional header
@@ -139,8 +139,8 @@ object Format:
     * @see
     *   [[Builder.Excel]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Excel[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
+  inline def Excel[Dec, Enc](using rowDecoder: CsvRowDecoder[HasMissingData, Dec], rowEncoder: CsvRowEncoder[HasMissingData, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, HasMissingData, HasMissingData & HeaderModeSetting[HeaderMode.DataOrElseHeader]](ExcelApache, Builder.Excel)
 
   /** Microsoft Excel CSV format with strict parsing - no empty column fallback for non-string columns, ParsingException is thrown when
     * empty string is encountered for non-string column.
@@ -154,8 +154,8 @@ object Format:
     * @see
     *   [[Builder.ExcelStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def ExcelStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+  inline def ExcelStrict[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, Any, HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       ExcelApache,
       Builder.ExcelStrict
     )
@@ -169,8 +169,8 @@ object Format:
     * @see
     *   [[Builder.Tdf]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Tdf[D, E](using rowDecoder: CsvRowDecoder[HasMissingData, D], rowEncoder: CsvRowEncoder[HasMissingData, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
+  inline def Tdf[Dec, Enc](using rowDecoder: CsvRowDecoder[HasMissingData, Dec], rowEncoder: CsvRowEncoder[HasMissingData, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, HasMissingData, HasMissingData & IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](TdfApache, Builder.Tdf)
 
   /** Tab-delimited format (TDF) with strict parsing - a ragged row fails at runtime instead of being filled.
     *   - Optional header
@@ -182,8 +182,8 @@ object Format:
     * @see
     *   [[Builder.TdfStrict]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def TdfStrict[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[HeadedOptCsvFlow, D, E] =
-    Format.optionalHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
+  inline def TdfStrict[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc] =
+    Format.optionalHeader[Dec, Enc, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader]](
       TdfApache,
       Builder.TdfStrict
     )
@@ -197,8 +197,8 @@ object Format:
     * @see
     *   [[Builder.InformixUnload]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def InformixUnload[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
+  inline def InformixUnload[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadApache,
       Builder.InformixUnload
     )
@@ -212,8 +212,8 @@ object Format:
     * @see
     *   [[Builder.InformixUnloadCsv]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def InformixUnloadCsv[D, E](using rowDecoder: CsvRowDecoder[Any, D], rowEncoder: CsvRowEncoder[Any, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
+  inline def InformixUnloadCsv[Dec, Enc](using rowDecoder: CsvRowDecoder[Any, Dec], rowEncoder: CsvRowEncoder[Any, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, Any, IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceData]](
       InformixUnloadCsvApache,
       Builder.InformixUnloadCsv
     )
@@ -226,8 +226,8 @@ object Format:
     * @see
     *   [[Builder.MongoDbCsvPrint]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def MongoDbCsv[E](using rowEncoder: CsvRowEncoder[Any, E]): PrinterFormat[HeadedOptCsvFlow[E]] =
-    new OptionalHeaderPrinter[E](MongoDbCsvApache, rowEncoder)
+  inline def MongoDbCsv[Enc](using rowEncoder: CsvRowEncoder[Any, Enc]): PrinterFormat[HeadedOptCsvFlow[Enc]] =
+    new OptionalHeaderPrinter[Enc](MongoDbCsvApache, rowEncoder)
 
   /** MongoDB TSV format used by `mongoexport` (printer only, parsing not supported).
     *   - Optional header - user should decide what fits better options he would be using mongo import with
@@ -237,8 +237,8 @@ object Format:
     * @see
     *   [[Builder.MongoDbTsvPrint]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def MongoDbTsv[E](using rowEncoder: CsvRowEncoder[Any, E]): PrinterFormat[HeadedOptCsvFlow[E]] =
-    new OptionalHeaderPrinter[E](MongoDbTsvApache, rowEncoder)
+  inline def MongoDbTsv[Enc](using rowEncoder: CsvRowEncoder[Any, Enc]): PrinterFormat[HeadedOptCsvFlow[Enc]] =
+    new OptionalHeaderPrinter[Enc](MongoDbTsvApache, rowEncoder)
 
   /** MySQL format used by `SELECT INTO OUTFILE` and `LOAD DATA INFILE`.
     *   - No header
@@ -249,8 +249,8 @@ object Format:
     * @see
     *   [[Builder.MySql]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def MySql[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](MySqlApache, Builder.MySql)
+  inline def MySql[Dec, Enc](using rowDecoder: CsvRowDecoder[HasNullString, Dec], rowEncoder: CsvRowEncoder[HasNullString, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](MySqlApache, Builder.MySql)
 
   /** Oracle SQL*Loader format.
     *   - No header
@@ -262,8 +262,8 @@ object Format:
     * @see
     *   [[Builder.Oracle]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def Oracle[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](OracleApache, Builder.Oracle)
+  inline def Oracle[Dec, Enc](using rowDecoder: CsvRowDecoder[HasNullString, Dec], rowEncoder: CsvRowEncoder[HasNullString, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](OracleApache, Builder.Oracle)
 
   /** Default PostgreSQL CSV format used by the COPY operation.
     *   - No header
@@ -273,8 +273,8 @@ object Format:
     * @see
     *   [[Builder.PostgreSqlCsv]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def PostgreSqlCsv[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
+  inline def PostgreSqlCsv[Dec, Enc](using rowDecoder: CsvRowDecoder[HasNullString, Dec], rowEncoder: CsvRowEncoder[HasNullString, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlCsvApache,
       Builder.PostgreSqlCsv
     )
@@ -288,8 +288,8 @@ object Format:
     * @see
     *   [[Builder.PostgreSqlText]], the seed carrying these settings, to start a custom dialect from
     */
-  inline def PostgreSqlText[D, E](using rowDecoder: CsvRowDecoder[HasNullString, D], rowEncoder: CsvRowEncoder[HasNullString, E]): CsvFormatOf[CsvFlow, D, E] =
-    Format.noHeader[D, E, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
+  inline def PostgreSqlText[Dec, Enc](using rowDecoder: CsvRowDecoder[HasNullString, Dec], rowEncoder: CsvRowEncoder[HasNullString, Enc]): CsvFormatOf[CsvFlow, Dec, Enc] =
+    Format.noHeader[Dec, Enc, HasNullString, HasNullString & HeaderModeSetting[HeaderMode.ForceData]](
       PostgreSqlTextApache,
       Builder.PostgreSqlText
     )
@@ -341,7 +341,7 @@ object Format:
         * `(ox: Ox) ?=>` and the rows are a [[CFlow]] of that scope, while a print is handed data and takes the bare tuple. See
         * [[ParserFormat.parseCsv]] for what that means for the rows' lifetime.
         */
-      transparent inline def build[D, E, DS](using rowDecoder: CsvRowDecoder[DS, D], rowEncoder: CsvRowEncoder[DS, E]): Any = // builds a PrinterFormat, a ParserFormat, or both
+      transparent inline def build[Dec, Enc, DS](using rowDecoder: CsvRowDecoder[DS, Dec], rowEncoder: CsvRowEncoder[DS, Enc]): Any = // builds a PrinterFormat, a ParserFormat, or both
         // the shapes `build` can reduce to: one per header mode, and a commented counterpart of each for a format that reads comments
 
 
@@ -354,9 +354,9 @@ object Format:
         // the three are mutually exclusive, and `S` carrying no mode or several is rejected while the first of them is read.
         inline if macros.isNothing[S] then
           compiletime.error("Cannot build a format: the settings type is Nothing, so no header mode can be read from it.")
-        else inline if macros.headerModeIsForcedHeader[S, D] then forcedHeader[D, E, DS, S](format, self): CsvFormatOf[HeadedCsvFlow, D, E]
-        else inline if macros.headerModeIsForcedData[S, D] then noHeader[D, E, DS, S](format, self): CsvFormatOf[CsvFlow, D, E]
-        else inline if macros.headerModeIsOptionalHeader[S, D] then optionalHeader[D, E, DS, S](format, self): CsvFormatOf[HeadedOptCsvFlow, D, E]
+        else inline if macros.headerModeIsForcedHeader[S, Dec] then forcedHeader[Dec, Enc, DS, S](format, self): CsvFormatOf[HeadedCsvFlow, Dec, Enc]
+        else inline if macros.headerModeIsForcedData[S, Dec] then noHeader[Dec, Enc, DS, S](format, self): CsvFormatOf[CsvFlow, Dec, Enc]
+        else inline if macros.headerModeIsOptionalHeader[S, Dec] then optionalHeader[Dec, Enc, DS, S](format, self): CsvFormatOf[HeadedOptCsvFlow, Dec, Enc]
         else
           compiletime.error(
             "Cannot build a format: the header mode returns neither a Header, nor the row type, nor their union, so no stream shape fits it."
