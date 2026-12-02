@@ -3,6 +3,7 @@ package ox.flow.csv
 import ox.Ox
 import ox.flow.Flow
 import ox.flow.csv.Header
+import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
 import ox.flow.csv.format.{ParserFormat, PrinterFormat}
 
 /** Writes `f` as CSV text, one element of the resulting flow per record.
@@ -40,7 +41,7 @@ extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writ
   * Decoding happens per row as the returned flow is run, so both exceptions are raised from the run rather than from this call, and are
   * handled with the flow's error handling or around it.
   *
-  * @throws CsvException.FormatViolationException.FieldDecodeException
+  * @throws CsvException.ParserException.DecodingException.FieldDecodeException
   *   if a [[ox.flow.csv.codec.CsvDecoder]] rejects a cell. It carries the column and the value, with the decoder's own exception as the
   *   cause.
  *
@@ -48,18 +49,26 @@ extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writ
   *   if a row does not fit the format: a missing column where ragged rows are disallowed, a `null` cell where the format defines no null
   *   string, or more cells than the target type has fields.
  *
-  * @throws CsvException.MalformedCsvException
+  * @throws CsvException.ParserException.MalformedCsvException
   *   if the text is not well-formed CSV, so that no row can be read from it - an unterminated quote, say.
   * @throws java.io.IOException
   *   if reading the text fails. It propagates as the reader threw it, rather than wrapped: `IOException` already says what went wrong. A
   *   failure of the parsed flow propagates as it was thrown too, from the run.
   */
-extension [T](f: Flow[String]) def parseCsv(fmt: ParserFormat[T]): T = fmt.parseCsv(f)
+extension [Repr[_], T](f: Flow[String]) def parseCsv(fmt: ParserFormat[Repr, T]): Repr[T] = fmt.parseCsv(f)
 
 /** Parses this flow as CSV, taking each element to be one line - see [[ParserFormat.parseCsvLines]], whose separator is the
   * format's own.
   */
-extension [T](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[T]): T = fmt.parseCsvLines(f)
+extension [Repr[_], T](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[Repr, T]): Repr[T] = fmt.parseCsvLines(f)
+
+/** Parses this flow as CSV, carrying a row that does not fit among the rows - see [[ParserFormat.attemptParseCsv]]. */
+extension [Repr[_], T](f: Flow[String])
+  def attemptParseCsv(fmt: ParserFormat[Repr, T]): Repr[RowDecodeException | T] = fmt.attemptParseCsv(f)
+
+/** As [[attemptParseCsv]], taking each element to be one line - see [[ParserFormat.attemptParseCsvLines]]. */
+extension [Repr[_], T](f: Flow[String])
+  def attemptParseCsvLines(fmt: ParserFormat[Repr, T]): Repr[RowDecodeException | T] = fmt.attemptParseCsvLines(f)
 
 extension [T](rows: Flow[T])
   def toCsvFlow: CsvFlow[T] = CsvFlow(rows)
