@@ -17,38 +17,68 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-type CsvFormat[Repr] = ParserFormat[Repr] & PrinterFormat[Repr]
+type CsvFormat[Repr[_], T] = ParserFormat[Repr, T] & PrinterFormat[Repr[T]]
 
-sealed trait ParserFormat[+Repr]:
-  /** Parses `data` into this format's representation, [[data]] is expected to contain line separators
+sealed trait ParserFormat[Repr[_], T]:
+  /** Parses `data` into this format's representation, [[data]] is expected to contain line separators coherent with format.
     *
-    * @throws FieldDecodeException
-    *   if a [[CsvDecoder.decode]] throws
-    * @throws FormatViolationException
-    *   if data dont comply with [[ParserFormat]]
-    * @throws MalformedCsvException
+    * When run, any failure fails stream with one of following exceptions:
+   *
+    * @throws CsvException.ParserException.DecodingException.RowDecodeException
+    *   if a raw row wasn't possible to represent as `T`
+    * @throws CsvException.ParserException.MalformedCsvException
     *   if the text is not well-formed CSV
+    * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
+    *   if the header cannot be read
     * @throws java.io.IOException
     *   if reading the text fails
     */
-  def parseCsv(data: Flow[String]): Repr
+  def parseCsv(data: Flow[String]): Repr[T]
 
-  /** Parses `data` as CSV, taking each element to be one line.
+  /** As [[parseCsv]], but failures to represent raw rows as typed `T` are encoded as [[RowDecodeException]] values
     *
-    * [[parseCsv]] splits on the record separator alone and concatenates elements as they arrive, so a flow of lines that do not
-    * carry their separators parses as a single record: `Flow.fromValues("name,age", "ann,31")` is the one record `name,ageann`.
-    * This terminates each element with this format's own separator instead, which is what a flow read line by line - from a file, a
-    * socket, a Kafka topic - usually is.
-    *
-    * A line that already ends in the separator would otherwise gain a second, so one is added only where it is missing.
-    *
-    * @throws FieldDecodeException
-    *   as [[parseCsv]], and likewise for the other failures it describes
+    * Following exceptions are not represented as data and can fail the stream when its run
+   * @throws CsvException.ParserException.MalformedCsvException
+   *   if the text is not well-formed CSV
+   * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
+   *   if the header cannot be read
+   * @throws java.io.IOException
+   *   if reading the text fails
     */
-  def parseCsvLines(data: Flow[String]): Repr
+  def attemptParseCsv(data: Flow[String]): Repr[RowDecodeException | T]
+
+  /** Same as [[parseCsv]] but line separators are filled by format at end of each element of input flow
+   *
+   * When run, any failure fails stream with one of following exceptions:
+   *
+   * @throws CsvException.ParserException.DecodingException.RowDecodeException
+   *   if a raw row wasn't possible to represent as `T`
+   * @throws CsvException.ParserException.MalformedCsvException
+   *   if the text is not well-formed CSV
+   * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
+   *   if the header cannot be read
+   * @throws java.io.IOException
+   *   if reading the text fails
+   * */
+  def parseCsvLines(data: Flow[String]): Repr[T]
+
+  /** As [[attemptParseCsv]], but line separators are filled by format at end of each element of input flow
+   *
+   * Following exceptions are not represented as data and can fail the stream when its run
+   *
+   * @throws CsvException.ParserException.MalformedCsvException
+   *   if the text is not well-formed CSV
+   * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
+   *   if the header cannot be read
+   * @throws java.io.IOException
+   *   if reading the text fails
+   * */
+  def attemptParseCsvLines(data: Flow[String]): Repr[RowDecodeException | T]
 end ParserFormat
 
 sealed trait PrinterFormat[-Repr]:
+  /**Writes data as raw CSV string, line separators are included in result
+   * */
   def writeCsv(data: Repr): Flow[String]
 
 
