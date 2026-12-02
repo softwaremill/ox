@@ -348,7 +348,7 @@ object Format:
         * the predefined formats instead call the shape-specific builders in [[Format]] directly, since they know their shape statically.
         *
         * The header mode decides which of these it is, and nothing else does - the aliases are in the body:
-        *   - [[HeaderMode.ForceHeader]] - `CsvFormat[HeadedCsvFlow, T]`, a header either side of the parse
+        *   - [[HeaderMode.ForceHeaderSized]] - `CsvFormat[HeadedCsvFlow, T]`, a header either side of the parse
         *   - [[HeaderMode.ForceData]] - [[Headerless]] both ways, no header to carry
         *   - [[HeaderMode.DataOrElseHeader]] - `CsvFormat[HeadedOptCsvFlow, T]`, the header is whatever the first record
         *     turned out to be
@@ -460,14 +460,14 @@ object Format:
     lazy val MongoDbCsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbCsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
+    lazy val MongoDbCsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_CSV))
     /** For writing CSV that `mongoimport` will read. A header is optional: `--headerline` takes the names from the file, while
       * `--fields`/`--fieldFile` supplies them out of band and expects pure data - `None` targets the second.
       */
     lazy val MongoDbTsvPrint: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.DataOrElseHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
 
     /** For reading what `mongoexport` wrote. It always emits the `--fields` names as the first line, so that line is a header, never data. */
-    lazy val MongoDbTsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeader] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
+    lazy val MongoDbTsvParse: Builder[IgnoreEmptyLines & HeaderModeSetting[HeaderMode.ForceHeaderSized] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MONGODB_TSV))
     lazy val MySql: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.MYSQL))
     lazy val Oracle: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.ORACLE))
     lazy val PostgreSqlCsv: Builder[HasNullString & HeaderModeSetting[HeaderMode.ForceData] & SurplusModeSetting[SurplusDataHandler.Ignore]] = unsafeFromSettings(Settings.fromApache(ApacheCSVFormat.POSTGRESQL_CSV))
@@ -555,10 +555,9 @@ object Format:
   private def decodingHeader[T, Out <: T | Header](
       firstRowOf: HeaderMode[T, Out],
       cells: IArray[String | Null],
-      decodeRow: IArray[String | Null] => T,
-      fieldNames: Seq[String]
+      decodeRow: IArray[String | Null] => T
   ): Out =
-    try firstRowOf.decode(cells, decodeRow, fieldNames)
+    try firstRowOf.decode(cells, decodeRow)
     catch
       case e: CsvException => throw e
       case NonFatal(e)     => throw CsvException.ParserException.DecodingException.HeaderDecodeException(e)
@@ -686,8 +685,7 @@ object Format:
       settings: Builder.Settings,
       rowDecoder: CsvRowDecoder[T],
       rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header | T],
-      fieldNames: Seq[String]
+      firstRowOf: HeaderMode[T, Header | T]
   ) extends ParserFormat[HeadedOptCsvFlow, T] with PrinterFormat[HeadedOptCsvFlow[T]]:
 
     /** No comment marker is wired into parsing yet, so the stream carries none and the rows are `T` alone.
@@ -713,7 +711,7 @@ object Format:
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedOptCsvFlow[R] =
       ox.flow.csv.HeadedOptCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
-          decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow, fieldNames) match
+          decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow) match
             case h: Header => Some(h)
             case _         => None
         }.map: (header, rows) =>
@@ -809,8 +807,7 @@ object Format:
       settings: Builder.Settings,
       rowDecoder: CsvRowDecoder[T],
       rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header],
-      fieldNames: Seq[String]
+      firstRowOf: HeaderMode[T, Header]
   ) extends ParserFormat[HeadedCsvFlow, T] with PrinterFormat[HeadedCsvFlow[T]]:
 
     /** The first record is the header, always - it is never tried as data first. A header is in the result type, so there is no shape
@@ -835,7 +832,7 @@ object Format:
     private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedCsvFlow[R] =
       ox.flow.csv.HeadedCsvFlow.wrap:
         splitFirstRecord(format, data) { firstRow =>
-          Some(decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow, fieldNames))
+          Some(decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow))
         }.map: (header, rows) =>
           val present = header match
             case s: Some[Header] => s
@@ -863,10 +860,9 @@ object Format:
       settings: Builder.Settings,
       rowDecoder: CsvRowDecoder[T],
       rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header | T],
-      fieldNames: Seq[String]
+      firstRowOf: HeaderMode[T, Header | T]
   ): CsvFormat[HeadedOptCsvFlow, T] =
-    new OptionalHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf, fieldNames)
+    new OptionalHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
 
   @publicInBinary
   private[csv] def noHeaderFormat[T, S](
@@ -883,10 +879,9 @@ object Format:
       settings: Builder.Settings,
       rowDecoder: CsvRowDecoder[T],
       rowEncoder: CsvRowEncoder[T],
-      firstRowOf: HeaderMode[T, Header],
-      fieldNames: Seq[String]
+      firstRowOf: HeaderMode[T, Header]
   ): CsvFormat[HeadedCsvFlow, T] =
-    new ForcedHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf, fieldNames)
+    new ForcedHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder, firstRowOf)
 
   private[csv] inline def optionalHeader[T, S](format: RawCsvFormat, builder: Builder[S])(using
       mir: ProductOf[T]
@@ -897,8 +892,7 @@ object Format:
       builder.settings,
       CsvRowDecoder.derive[S, T],
       CsvRowEncoder[T](hasNullString),
-      macros.summonHeaderMode[S, T, Header | T],
-      macros.fieldLabels[T](using mir).toSeq
+      macros.summonHeaderMode[S, T, Header | T]
     )
   end optionalHeader
 
@@ -923,8 +917,7 @@ object Format:
       builder.settings,
       CsvRowDecoder.derive[S, T],
       CsvRowEncoder[T](hasNullString),
-      macros.summonHeaderMode[S, T, Header],
-      macros.fieldLabels[T](using mir).toSeq
+      macros.summonHeaderMode[S, T, Header]
     )
   end forcedHeader
 

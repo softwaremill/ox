@@ -5,7 +5,6 @@ import org.scalatest.Assertion
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import ox.flow.Flow
-import ox.flow.csv.CsvRecord.HeaderRecord
 import ox.flow.csv.format.{Format, ParserFormat, PrinterFormat}
 
 import scala.compiletime.testing.typeCheckErrors
@@ -22,7 +21,7 @@ class PredefinedFormatWiringTest extends AnyWordSpec with Matchers:
 
   private val noMissingForInt = "No MissingDataFallback instance for Int"
   private val noMissingForString = "No MissingDataFallback instance for String"
-  private val noNullFallbackForInt = "No NullData instance for Int"
+  private val noNullFallbackForInt = "No NullFallback instance for Int"
   private val cannotEncodeOption = "no implicit values were found that match type ox.flow.csv.codec.CsvEncoder[Option["
 
   /** An `Option` field reaching the plain-encoder branch also gets a note under that message, pointing at the null string and

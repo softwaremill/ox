@@ -14,6 +14,9 @@ import ox.flow.csv.format.Format
 import scala.concurrent.duration.*
 
 class BackendExceptionTest extends AnyFlatSpec with Matchers:
+  /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
+  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
+
 
   case class Person(name: String, age: Int)
 
@@ -38,13 +41,13 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
 
   "parse" should "convert malformed input to MalformedCsvException" in:
     // a character after a closing quote is rejected by the lexer, before any row is formed
-    val e = intercept[CsvException.MalformedCsvException]:
+    val e = intercept[CsvException.ParserException.MalformedCsvException]:
       supervised:
        Flow.fromValues("\"ann\"x,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
     e.detail should include("Invalid character between encapsulated token and delimiter")
 
   it should "convert an unterminated quote to MalformedCsvException" in:
-    val e = intercept[CsvException.MalformedCsvException]:
+    val e = intercept[CsvException.ParserException.MalformedCsvException]:
       supervised:
        Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
     e.detail should include("EOF reached before encapsulated token finished")
@@ -88,10 +91,10 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     rootCauseOf(e) shouldBe Boom("upstream")
 
   it should "leave a field decode failure as FieldDecodeException, not a backend failure" in:
-    val e = intercept[CsvException.FormatViolationException.FieldDecodeException]:
-      supervised:
-       Flow.fromValues("ann,31\r\nbob,notanumber\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToList()
-    e.index shouldBe 1
+    val parsed = supervised:
+      Flow.fromValues("ann,31\r\nbob,notanumber\r\n").attemptParseCsv(Format.Rfc4180[Person]).rows.runToList()
+    parsed.collect { case e: CsvException.ParserException.DecodingException.RowDecodeException => e.fieldFailures.map(_.index) } shouldBe
+      List(List(1))
 
   it should "propagate a downstream failure unwrapped" in:
     val e = intercept[Boom]:
@@ -165,7 +168,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     // the parse is a description: the first record is pulled when the flow is run, so a source that cannot yield one fails there
     // rather than at the call that built it
     val parsed = Flow.fromValues("\"ann,31\r\n").parseCsv(Format.Rfc4180[Person])
-    intercept[CsvException.MalformedCsvException] {
+    intercept[CsvException.ParserException.MalformedCsvException] {
       parsed.rows.runToList()
     }.detail should include("EOF reached before encapsulated token finished")
 
@@ -173,7 +176,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     * only the decoded rows cross out. What comes back is an ordinary description again - movable, re-runnable, and safe to run anywhere.
     */
   "a wrapper that consumes the parse inside" should "be a flow free of any scope" in:
-    val rows: Flow[Person] = Flow.usingEmit: emit =>
+    val rows: Flow[CsvException | Person] = Flow.usingEmit: emit =>
       supervised:
         Flow.fromValues("ann,31\r\nbob,32\r\n").parseCsv(Format.Rfc4180[Person]).rows.runToEmit(emit)
 
@@ -181,7 +184,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
     rows.runToList() shouldBe List(Person("ann", 31), Person("bob", 32)) // again, outside any scope
 
   it should "run on several threads at once, from one flow value" in:
-    val rows: Flow[Person] = Flow.usingEmit: emit =>
+    val rows: Flow[CsvException | Person] = Flow.usingEmit: emit =>
       supervised:
         Flow.fromValues(manyRows).parseCsv(Format.Rfc4180[Person]).rows.runToEmit(emit)
 
@@ -192,7 +195,7 @@ class BackendExceptionTest extends AnyFlatSpec with Matchers:
 
   it should "carry the header out as an element, still free of any scope" in:
     // toFlow is exactly this: the header first, then the rows, in file order
-    val all: Flow[Header | Person] =
+    val all: Flow[Header | CsvException | Person] =
       Flow.fromValues("name,age\r\nann,31\r\n").parseCsv(Format.DefaultStrict[Person]).toFlow
 
     all.runToList() shouldBe List(Header(Seq("name", "age")), Person("ann", 31))

@@ -12,6 +12,9 @@ import ox.flow.csv.format.{CsvFormat, Format}
   * both halves rather than only the one a prefix check would see.
   */
 class RoundTripEscapingTest extends AnyFlatSpec with Matchers:
+  /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
+  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
+
   private case class Row(a: String, b: String)
 
   /** Values that have to be escaped on the way out and unescaped on the way back. */
@@ -27,7 +30,7 @@ class RoundTripEscapingTest extends AnyFlatSpec with Matchers:
   private val many = (1 to 2000).map(i => Row(s"x$i", s"y$i")).toList
 
   /** The optional-header formats, which print and parse the same shape. */
-  private def headedFormats: Seq[(String, CsvFormat[HeadedOptCsvFlow[Row]])] =
+  private def headedFormats: Seq[(String, CsvFormat[HeadedOptCsvFlow, Row])] =
     Seq(
       "Default" -> Format.Default[Row],
       "Rfc4180" -> Format.Rfc4180[Row],
@@ -36,7 +39,7 @@ class RoundTripEscapingTest extends AnyFlatSpec with Matchers:
     )
 
   /** The headerless ones. */
-  private def plainFormats: Seq[(String, CsvFormat[CsvFlow[Row]])] =
+  private def plainFormats: Seq[(String, CsvFormat[CsvFlow, Row])] =
     Seq(
       "MySql" -> Format.MySql[Row],
       "Oracle" -> Format.Oracle[Row],
@@ -44,11 +47,17 @@ class RoundTripEscapingTest extends AnyFlatSpec with Matchers:
       "InformixUnload" -> Format.InformixUnload[Row]
     )
 
-  private def roundTripHeaded(fmt: CsvFormat[HeadedOptCsvFlow[Row]], rows: List[Row]): List[Header | Row] =
+  private def roundTripHeaded(
+      fmt: CsvFormat[HeadedOptCsvFlow, Row],
+      rows: List[Row]
+  ): List[Header | CsvException | Row] =
     val text = fmt.writeCsv(CsvFlow(Flow.fromIterable(rows))).runToList().mkString
     fmt.parseCsv(Flow.fromValues(text)).toFlow.runToList()
 
-  private def roundTripPlain(fmt: CsvFormat[CsvFlow[Row]], rows: List[Row]): List[Row] =
+  private def roundTripPlain(
+      fmt: CsvFormat[CsvFlow, Row],
+      rows: List[Row]
+  ): List[CsvException | Row] =
     val text = fmt.writeCsv(CsvFlow(Flow.fromIterable(rows))).runToList().mkString
     fmt.parseCsv(Flow.fromValues(text)).toFlow.runToList()
 

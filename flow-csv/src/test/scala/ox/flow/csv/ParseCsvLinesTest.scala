@@ -10,6 +10,9 @@ import ox.flow.csv.format.Format
   * their separators reads as a single record. `parseCsvLines` ends each element with the format's own separator first.
   */
 class ParseCsvLinesTest extends AnyFlatSpec with Matchers:
+  /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
+  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
+
   private case class Row(a: String, b: String)
 
   private val lines = Flow.fromValues("x1,y1", "x2,y2", "x3,y3")

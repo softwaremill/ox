@@ -20,7 +20,7 @@ class CloseSuppressingTest extends AnyFlatSpec with Matchers:
 
   it should "adapt and throw the close failure when nothing is in flight" in:
     val onClose = org.apache.commons.csv.CSVException("broken")
-    val e = intercept[CsvException.MalformedCsvException]:
+    val e = intercept[CsvException.ParserException.MalformedCsvException]:
       Format.closeSuppressing(FailingCloseable(onClose), null)
     e.detail shouldBe "broken"
 

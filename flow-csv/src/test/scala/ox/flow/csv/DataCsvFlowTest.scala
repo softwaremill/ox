@@ -29,6 +29,10 @@ class DataCsvFlowTest extends AnyFlatSpec with Matchers:
     val transformed: CsvFlow[Row] = CsvFlow(rows).transform(_.take(1))
     transformed.toFlow.runToList() shouldBe List(Row("x1", "y1"))
 
+  it should "let transform change the row type" in:
+    val transformed: CsvFlow[String] = CsvFlow(rows).transform(_.map(_.a))
+    transformed.toFlow.runToList() shouldBe List("x1", "x2")
+
   "the CsvFlow overloads" should "each give the narrowest type its arguments describe" in:
     val h = Header(Seq("a", "b"))
     // rows alone, no header: the bottom of the plain branch

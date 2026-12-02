@@ -9,6 +9,9 @@ import ox.flow.csv.format.Format
 import ox.flow.csv.*
 
 class RoundTripTest extends AnyFlatSpec with Matchers:
+  /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
+  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
+
 
   case class Row(a: String, b: String)
 

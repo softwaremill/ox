@@ -4,7 +4,9 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.default.missingDataFallback.given
-import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
+import ox.flow.csv.codec.SurplusDataHandler
+import ox.flow.csv.codec.internal.CsvRowDecoder
+import ox.flow.csv.codec.internal.CsvRowEncoder
 import ox.flow.csv.format.{Format, HeaderMode}
 
 /** A parse hands back a flow whose element carries a header already read and rows still to come, so those rows are valid only while
@@ -15,6 +17,9 @@ import ox.flow.csv.format.{Format, HeaderMode}
   * enough rows that a truncated prefix could not pass for the data.
   */
 class ToFlowTest extends AnyFlatSpec with Matchers:
+  /** These cases do not exercise the surplus; refusing a too-wide row makes an unexpected one fail loudly. */
+  private given [T] => ox.flow.csv.codec.SurplusDataHandler[T] = summon[ox.flow.csv.codec.SurplusDataHandler.Throw[T]]
+
   private case class Row(a: String, b: String)
 
   private val rowCount = 2000
@@ -31,17 +36,16 @@ class ToFlowTest extends AnyFlatSpec with Matchers:
   // nothing here goes through the inline builder, whose macro reads the mode out of the settings type instead.
   private val settings = Format.Builder.Rfc4180.settings
   private val raw = Format.RawCsvFormat.fromSettingsValidated(settings)
-  private val decoder = CsvRowDecoder[Row](formatHasNullString = false, allowRaggedRows = false)
+  private val decoder =
+    CsvRowDecoder[Row](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Row]])
   private val encoder = CsvRowEncoder[Row](formatHasNullString = false)
-  private val fieldNames = Seq("a", "b")
-
   private def forced =
-    Format.forcedHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeader[Row]], fieldNames)
+    Format.forcedHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeaderSized[Row]])
 
   private def noHead = Format.noHeaderFormat[Row, Any](raw, settings, decoder, encoder)
 
   private def optional =
-    Format.optionalHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.DataOrElseHeader[Row]], fieldNames)
+    Format.optionalHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.DataOrElseHeader[Row]])
 
   "a forced-header parse" should "give the header, then every row" in:
     val out = forced.parseCsv(Flow.fromValues(headedText)).toFlow.runToList()

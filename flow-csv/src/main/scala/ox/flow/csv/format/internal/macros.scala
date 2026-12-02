@@ -82,7 +82,7 @@ private[ox] object macros:
   /** `H[T]` for the one `HeaderModeSetting[H]` among `S`'s parts.
     *
     * Exactly one, or it is an error: every format reads a first record somehow, so a mode is always set - the seeds all carry one - and two
-    * would be a contradiction, since `ForceHeader` and `ForceData` cannot both hold. The builder is what keeps `S` to a single mode, by
+    * would be a contradiction, since `ForceHeaderSized` and `ForceData` cannot both hold. The builder is what keeps `S` to a single mode, by
     * replacing rather than accumulating.
     */
   private def headerModeTypeOf[S: Type, T: Type](using Quotes): quotes.reflect.TypeRepr =
