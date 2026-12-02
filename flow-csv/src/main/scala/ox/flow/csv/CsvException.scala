@@ -25,6 +25,8 @@ object CsvException:
         *   than records, so a row decoded on its own has no position to report
         * @param rawCells
         *   the record as it arrived from parsing backend before typed representation attempt
+       *   @param cause
+       *   exception that was origin of failure, can be one of fieldFailures or other
         */
       final class RowDecodeException(
           val fieldFailures: Seq[RowDecodeException.FieldFailure],
