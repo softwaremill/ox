@@ -5,7 +5,7 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.csv.CsvException
 import ox.flow.csv.FormatViolationException
 import ox.flow.csv.codec.SurplusDataHandler
-import ox.flow.csv.codec.internal.CsvRowDecoder
+import ox.flow.csv.codec.internal.DerivedRowDecoder
 import ox.flow.csv.codec.internal.CsvRowEncoder
 
 import scala.compiletime.testing.typeCheckErrors
@@ -19,36 +19,36 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
   case class WithOpt(a: String, b: Option[Int])
 
   "decoder without nullString, without ragged" should "decode a full row" in:
-    val d = CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Plain]])
+    val d = DerivedRowDecoder[Any, Plain](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Plain]])
     d.decodeRow(IArray("x", "7")) shouldBe Plain("x", 7)
 
   it should "fail on a short row" in:
-    val d = CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Plain]])
+    val d = DerivedRowDecoder[Any, Plain](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Plain]])
     val thrown = intercept[CsvException.ParserException.DecodingException.RowDecodeException](d.decodeRow(IArray("x")))
     thrown.fieldFailures.map(_.getClass) shouldBe
       List(classOf[CsvException.ParserException.DecodingException.RowDecodeException.FieldFailure.UnexpectedMissingColumn])
 
   "first field" should "need no MissingDataFallback (it is never missing)" in:
     // String has no MissingDataFallback; only the trailing Option[Int] does
-    val d = CsvRowDecoder[WithOpt](formatHasNullString = false, allowRaggedRows = true, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
+    val d = DerivedRowDecoder[Any, WithOpt](formatHasNullString = false, allowRaggedRows = true, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
     d.decodeRow(IArray("x")) shouldBe WithOpt("x", None)
 
   it should "still require fallbacks for later fields" in:
     val errs = typeCheckErrors(
-      """CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = true)"""
+      """DerivedRowDecoder[Any, Plain](formatHasNullString = false, allowRaggedRows = true)"""
     )
     info(if errs.isEmpty then "NO ERROR (unexpected)" else errs.map(_.message).mkString(" | ").take(140))
     errs should not be empty
 
   "decoder with ragged rows" should "use MissingDataFallback for absent trailing fields" in:
-    val d = CsvRowDecoder[WithOpt](formatHasNullString = false, allowRaggedRows = true, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
+    val d = DerivedRowDecoder[Any, WithOpt](formatHasNullString = false, allowRaggedRows = true, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
     d.decodeRow(IArray("x")) shouldBe WithOpt("x", None)
     d.decodeRow(IArray("x", "7")) shouldBe WithOpt("x", Some(7))
 
   "decoder with nullString" should "use NullFallback for null cells" in:
     // `a: String` needs a NullFallback too: a null cell can land on any field, and String has no automatic instance
     import ox.flow.csv.codec.default.nullFallback.given
-    val d = CsvRowDecoder[WithOpt](formatHasNullString = true, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
+    val d = DerivedRowDecoder[Any, WithOpt](formatHasNullString = true, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[WithOpt]])
     d.decodeRow(IArray("x", null)) shouldBe WithOpt("x", None)
     d.decodeRow(IArray("x", "7")) shouldBe WithOpt("x", Some(7))
 
@@ -63,14 +63,14 @@ class CsvRowCodecsTest extends AnyFlatSpec with Matchers:
 
   "compile-time requirement" should "reject missing MissingDataFallback for ragged rows" in:
     val errs = typeCheckErrors(
-      """CsvRowDecoder[Plain](formatHasNullString = false, allowRaggedRows = true)"""
+      """DerivedRowDecoder[Any, Plain](formatHasNullString = false, allowRaggedRows = true)"""
     )
     info(if errs.isEmpty then "NO ERROR (unexpected)" else errs.map(_.message).mkString(" | ").take(200))
     errs should not be empty
 
   it should "reject missing NullFallback when format has a null string" in:
     val errs = typeCheckErrors(
-      """CsvRowDecoder[Plain](formatHasNullString = true, allowRaggedRows = false)"""
+      """DerivedRowDecoder[Any, Plain](formatHasNullString = true, allowRaggedRows = false)"""
     )
     info(if errs.isEmpty then "NO ERROR (unexpected)" else errs.map(_.message).mkString(" | ").take(200))
     errs should not be empty

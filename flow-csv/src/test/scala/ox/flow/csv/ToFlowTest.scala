@@ -5,7 +5,7 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.default.missingDataFallback.given
 import ox.flow.csv.codec.SurplusDataHandler
-import ox.flow.csv.codec.internal.CsvRowDecoder
+import ox.flow.csv.codec.internal.DerivedRowDecoder
 import ox.flow.csv.codec.internal.CsvRowEncoder
 import ox.flow.csv.format.{Format, HeaderMode}
 
@@ -37,7 +37,7 @@ class ToFlowTest extends AnyFlatSpec with Matchers:
   private val settings = Format.Builder.Rfc4180.settings
   private val raw = Format.RawCsvFormat.fromSettingsValidated(settings)
   private val decoder =
-    CsvRowDecoder[Row](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Row]])
+    DerivedRowDecoder[Any, Row](formatHasNullString = false, allowRaggedRows = false, validatedFields = false, summon[SurplusDataHandler.Ignore[Row]])
   private val encoder = CsvRowEncoder[Row](formatHasNullString = false)
   private def forced =
     Format.forcedHeaderFormat[Row, Any](raw, settings, decoder, encoder, summon[HeaderMode.ForceHeaderSized[Row]])

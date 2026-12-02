@@ -3,36 +3,24 @@ package ox.flow.csv.codec.internal
 import ox.flow.csv.CsvException.ParserException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException.FieldFailure.FieldDecodeException
-import ox.flow.csv.codec.{CsvDecoder, MissingDataFallback, NullFallback, SurplusDataHandler}
-import ox.flow.csv.format.ParserFormat
+import ox.flow.csv.codec.{CsvDecoder, CsvRowDecoder, MissingDataFallback, NullFallback, SurplusDataHandler}
 
 import scala.annotation.publicInBinary
 import scala.compiletime.*
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** Decodes one CSV row into `T`.
+/** Builds the [[CsvRowDecoder]] this library derives from a product's shape.
   *
   * A row is `IArray[String | Null]`: Apache yields `null` for cells matching the format's null string, and a row shorter than the field
   * count means the trailing fields are missing. Both are resolved per field: missing -> [[MissingDataFallback]], null -> [[NullFallback]],
   * otherwise [[CsvDecoder]].
   */
-private[csv] trait CsvRowDecoder[+T]:
-  /** Decodes one row.
-    *
-    * @throws FieldDecodeException
-    *   if a [[CsvDecoder.decode]] throws
-   *   
-    * @throws FormatViolationException
-    *   if csv row dont adhere to [[ParserFormat]], for example contains null for non-null format
-    */
-  def decodeRow(row: IArray[String | Null]): T
-
 @publicInBinary
-private[csv] object CsvRowDecoder:
+private[csv] object DerivedRowDecoder:
 
   /** Per-field decoders, already specialised to what the format can produce. */
-  private[csv] final class Impl[T](
+  private[csv] final class Impl[S, T](
                                     decoders: IArray[CsvDecoder[Any]],
                                     missing: IArray[MissingDataFallback[Any] | Null],
                                     nulls: IArray[NullFallback[Any] | Null],
@@ -40,7 +28,7 @@ private[csv] object CsvRowDecoder:
                                     fieldNames: Seq[String],
                                     validatedFields: Boolean,
                                     mir: ProductOf[T]
-  ) extends CsvRowDecoder[T]:
+  ) extends CsvRowDecoder[S, T]:
     private val size = decoders.length
 
     /** Reads one field, or returns what went wrong with it.
@@ -119,20 +107,20 @@ private[csv] object CsvRowDecoder:
     *   whether rows shorter than the field count are tolerated. When true a [[MissingDataFallback]] is required for every field but the
     *   first; when false a short row fails at runtime.
     */
-  private [csv] inline def apply[T](
+  private [csv] inline def apply[S, T](
       inline formatHasNullString: Boolean,
       inline allowRaggedRows: Boolean,
       inline validatedFields: Boolean,
       surplus: SurplusDataHandler[T]
   )(using
       mir: ProductOf[T]
-  ): CsvRowDecoder[T] =
+  ): CsvRowDecoder[S, T] =
     type Fields = mir.MirroredElemTypes
     val missing: IArray[MissingDataFallback[Any] | Null] =
       inline if allowRaggedRows then summonMissingForTail[Fields] else noMissing[Fields]
     val nulls: IArray[NullFallback[Any] | Null] =
       inline if formatHasNullString then summonNulls[Fields] else noNulls[Fields]
-    new Impl[T](
+    new Impl[S, T](
       summonDecoders[Fields],
       missing,
       nulls,
@@ -149,8 +137,17 @@ private[csv] object CsvRowDecoder:
     * names its settings type and gets the decoder they describe, so a new setting that bears on decoding is added here rather than at
     * each call site.
     */
-  private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder[T] =
-    apply[T](
+  private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder[S, T] =
+    apply[S, T](
+      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
+      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
+      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.ValidatedFields],
+      SurplusDataHandler.Ignore.instance[T]
+    )
+
+  /** As [[derive]], for settings that still name a surplus mode of their own. */
+  private[csv] inline def deriveWithSurplusMode[S, T](using mir: ProductOf[T]): CsvRowDecoder[S, T] =
+    apply[S, T](
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData],
       ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.ValidatedFields],
@@ -200,4 +197,4 @@ private[csv] object CsvRowDecoder:
     inline erasedValue[Fields] match
       case _: EmptyTuple => IArray.empty[NullFallback[Any] | Null]
       case _: (_ *: t)   => IArray.concat[NullFallback[Any] | Null](IArray[NullFallback[Any] | Null](null), noNulls[t])
-end CsvRowDecoder
+end DerivedRowDecoder

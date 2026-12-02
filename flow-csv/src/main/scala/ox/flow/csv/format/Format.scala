@@ -5,7 +5,8 @@ import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVExc
 import ox.channels.{BufferCapacity, ChannelClosedException}
 import ox.flow.csv.{CsvFlow, FullCsvFlow, Comment, CommentedHeader, Header, HeaderLike, HeadedFullCsvFlow, HeadedOptCsvFlow, HeadedCsvFlow}
 import ox.flow.csv.codec.SurplusDataHandler
-import ox.flow.csv.codec.internal.{CsvRowDecoder, CsvRowEncoder}
+import ox.flow.csv.codec.CsvRowDecoder
+import ox.flow.csv.codec.internal.{DerivedRowDecoder, CsvRowEncoder}
 import ox.flow.csv.format.internal.macros
 import ox.flow.csv.internal.ChannelReader
 import ox.flow.csv.CsvException
@@ -625,7 +626,7 @@ object Format:
     * the plain decoder rather than a catching one, so that the failure is still a throw when it passes through here - a catching
     * decoder would already have turned it into a value.
     */
-  private def perRecord[R](decoder: CsvRowDecoder[R]): ApacheCSVRecord => R = record =>
+  private def perRecord[S, R](decoder: CsvRowDecoder[S, R]): ApacheCSVRecord => R = record =>
     val cells = cellsOf(record)
     try decoder.decodeRow(cells)
     catch case e: RowDecodeException => throw e.at(record.getRecordNumber, cells)
@@ -635,7 +636,7 @@ object Format:
     * The catch is here rather than around a catching decoder so that [[perRecord]] has already said which line the row was: a
     * decoder that returns its failure never throws, and nothing downstream could fill the position in.
     */
-  private def perRecordCatching[R](decoder: CsvRowDecoder[R]): ApacheCSVRecord => RowDecodeException | R =
+  private def perRecordCatching[S, R](decoder: CsvRowDecoder[S, R]): ApacheCSVRecord => RowDecodeException | R =
     val decode = perRecord(decoder)
     record =>
       try decode(record)
@@ -683,7 +684,7 @@ object Format:
   private final class OptionalHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header | T]
   ) extends ParserFormat[HeadedOptCsvFlow, T] with PrinterFormat[HeadedOptCsvFlow[T]]:
@@ -775,7 +776,7 @@ object Format:
   private final class NoHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T]
   ) extends ParserFormat[CsvFlow, T]
       with PrinterFormat[CsvFlow[T]]:
@@ -805,7 +806,7 @@ object Format:
   private final class ForcedHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header]
   ) extends ParserFormat[HeadedCsvFlow, T] with PrinterFormat[HeadedCsvFlow[T]]:
@@ -858,7 +859,7 @@ object Format:
   private[csv] def optionalHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header | T]
   ): CsvFormat[HeadedOptCsvFlow, T] =
@@ -868,7 +869,7 @@ object Format:
   private[csv] def noHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T]
   ): CsvFormat[CsvFlow, T] =
     new NoHeaderFormat[T, S](format, settings, rowDecoder, rowEncoder)
@@ -877,7 +878,7 @@ object Format:
   private[csv] def forcedHeaderFormat[T, S](
       format: RawCsvFormat,
       settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[T],
+      rowDecoder: CsvRowDecoder[S, T],
       rowEncoder: CsvRowEncoder[T],
       firstRowOf: HeaderMode[T, Header]
   ): CsvFormat[HeadedCsvFlow, T] =
@@ -890,7 +891,7 @@ object Format:
     optionalHeaderFormat[T, S](
       format,
       builder.settings,
-      CsvRowDecoder.derive[S, T],
+      DerivedRowDecoder.deriveWithSurplusMode[S, T],
       CsvRowEncoder[T](hasNullString),
       macros.summonHeaderMode[S, T, Header | T]
     )
@@ -903,7 +904,7 @@ object Format:
     noHeaderFormat[T, S](
       format,
       builder.settings,
-      CsvRowDecoder.derive[S, T],
+      DerivedRowDecoder.deriveWithSurplusMode[S, T],
       CsvRowEncoder[T](hasNullString)
     )
   end noHeader
@@ -915,7 +916,7 @@ object Format:
     forcedHeaderFormat[T, S](
       format,
       builder.settings,
-      CsvRowDecoder.derive[S, T],
+      DerivedRowDecoder.deriveWithSurplusMode[S, T],
       CsvRowEncoder[T](hasNullString),
       macros.summonHeaderMode[S, T, Header]
     )
