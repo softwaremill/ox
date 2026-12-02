@@ -70,7 +70,7 @@ object HeadedCsvFlow:
 extension [T](c: CsvFlow[T])
   /** As [[FullCsvFlow.transform]], over data that have no header beside them: `f` deals in the data alone. */
   @targetName("transformData")
-  def transform(f: Flow[T] => Flow[T]): CsvFlow[T] = c.map((h, data) => (h, f(data)))
+  def transform[U](f: Flow[T] => Flow[U]): CsvFlow[U] = c.map((h, data) => (h, f(data)))
 
   /** The data data - there is no header to come first, so this is the data themselves. */
   @targetName("toFlowData")
@@ -79,7 +79,7 @@ end extension
   
 extension [T](c: HeadedCsvFlow[T])
   @targetName("transformPlainHeaded")
-  def transform(f: ((Header, Flow[T])) => (Header, Flow[T])): HeadedCsvFlow[T] =
+  def transform[U](f: ((Header, Flow[T])) => (Header, Flow[U])): HeadedCsvFlow[U] =
     c.map((h, data) => { val (h2, r2) = f((h.value, data)); (Some(h2), r2) })
 
   /** The header, then the data data. */
@@ -89,7 +89,7 @@ end extension
 
 extension [T](c: HeadedOptCsvFlow[T])
   @targetName("transformPlain")
-  def transform(f: ((Option[Header], Flow[T])) => (Option[Header], Flow[T])): HeadedOptCsvFlow[T] =
+  def transform[U](f: ((Option[Header], Flow[T])) => (Option[Header], Flow[U])): HeadedOptCsvFlow[U] =
     c.map(f)
 
   @targetName("toFlowPlain")
@@ -101,7 +101,7 @@ end extension
 
 extension [T](c: HeadedFullCsvFlow[T])
   @targetName("transformHeaded")
-  def transform(f: ((HeaderLike, Flow[T | Comment])) => (HeaderLike, Flow[T | Comment])): HeadedFullCsvFlow[T] =
+  def transform[U](f: ((HeaderLike, Flow[T | Comment])) => (HeaderLike, Flow[U | Comment])): HeadedFullCsvFlow[U] =
     c.map((h, data) => { val (h2, r2) = f((h.value, data)); (Some(h2), r2) })
 
   @targetName("toFlowHeaded")
@@ -112,7 +112,7 @@ extension [T](c: HeadedFullCsvFlow[T])
 end extension
 
 extension [T](c: FullCsvFlow[T])
-  def transform(f: ((Option[HeaderLike], Flow[T | Comment])) => (Option[HeaderLike], Flow[T | Comment])): FullCsvFlow[T] =
+  def transform[U](f: ((Option[HeaderLike], Flow[T | Comment])) => (Option[HeaderLike], Flow[U | Comment])): FullCsvFlow[U] =
     c.map(f)
 
   def toFlow: Flow[Comment | Header | T] =
