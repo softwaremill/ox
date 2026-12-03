@@ -165,18 +165,18 @@ private[ox] object macros:
     * fails. Rather than replace the compiler's message, the search failure's own `explanation` is re-emitted with the note under it, so the
     * error still names the exact type it could not find. Only an `Option` field gets the note; anything else is reported unchanged.
     */
-  inline def summonEncoderOrExplain[H]: ox.flow.csv.codec.CsvEncoder[H] = ${ summonEncoderOrExplainImpl[H] }
+  inline def summonEncoderOrExplain[H, Cell]: ox.flow.csv.codec.CsvEncoder[H, Cell] = ${ summonEncoderOrExplainImpl[H, Cell] }
 
-  def summonEncoderOrExplainImpl[H: Type](using Quotes): Expr[ox.flow.csv.codec.CsvEncoder[H]] =
+  def summonEncoderOrExplainImpl[H: Type, Cell: Type](using Quotes): Expr[ox.flow.csv.codec.CsvEncoder[H, Cell]] =
     import quotes.reflect.*
-    val encoderType = TypeRepr.of[ox.flow.csv.codec.CsvEncoder[H]]
+    val encoderType = TypeRepr.of[ox.flow.csv.codec.CsvEncoder[H, Cell]]
 
     Implicits.search(encoderType) match
-      case s: ImplicitSearchSuccess => s.tree.asExprOf[ox.flow.csv.codec.CsvEncoder[H]]
+      case s: ImplicitSearchSuccess => s.tree.asExprOf[ox.flow.csv.codec.CsvEncoder[H, Cell]]
       case f: ImplicitSearchFailure =>
         val note =
           if TypeRepr.of[H] <:< TypeRepr.of[Option[Any]] then //explicit note to guide user to proper usage of API
-            "\n\nNote: If you wish to write null, define the format with a nullString and provide a CsvEncoderWithNull."
+            "\n\nNote: this format writes no null cell, so an Option field has no encoder for it. Define the format with a nullString - its encoder is then summoned at String | NullT, where Option is supported."
           else ""
         report.errorAndAbort(f.explanation + note)
     end match

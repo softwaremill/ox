@@ -1,5 +1,7 @@
 package ox.flow.csv
 
+import ox.flow.csv.codec.NullT
+
 sealed abstract class CsvException(message: String, cause: Throwable | Null = null) extends Exception(message, cause)
 /** Marker trait for errors that should be fixed by format settings alignment */
 sealed trait FormatViolationException
@@ -31,12 +33,12 @@ object CsvException:
       final class RowDecodeException(
           val fieldFailures: Seq[RowDecodeException.FieldFailure],
           val lineNumber: Long,
-          val rawCells: IArray[String | Null],
+          val rawCells: IArray[String | NullT],
           cause: Throwable
       ) extends DecodingException(RowDecodeException.messageFor(fieldFailures, lineNumber, cause), cause):
 
         /** The same failure, with where it happened filled in. The decoder reads cells and knows neither. */
-        def at(lineNumber: Long, rawCells: IArray[String | Null]): RowDecodeException =
+        def at(lineNumber: Long, rawCells: IArray[String | NullT]): RowDecodeException =
           RowDecodeException(fieldFailures, lineNumber, rawCells, getCause)
       end RowDecodeException
 
@@ -64,7 +66,7 @@ object CsvException:
               extends FieldFailure(s"Cannot supply a value for the missing column $index: ${cause.getMessage}", cause)
 
           final class UnexpectedMissingColumn(val index: Int)
-              extends FieldFailure(s"Missing column at index $index: the format does not allow ragged rows", null)
+              extends FieldFailure(s"Missing column at index $index: the format does not allow ragged rows, you should select another format", null)
               with FormatViolationException
 
         end FieldFailure
@@ -90,17 +92,16 @@ object CsvException:
 
   end ParserException
 
-  /**Raised when user does some programming mistake like passing null for non-null format, signals programming mistake, since printing csv is by design typesafe*/
+  /**Raised when printing fails. A printer is handed data rather than text, so nothing here comes from a file: these report what
+    * the calling code did.*/
   sealed abstract class PrinterException(message: String, cause: Throwable | Null = null) extends CsvException(message, cause)
 
   object PrinterException:
-
-    final case class UnexpectedNull(index: Int)
-        extends PrinterException(s"Unexpected null at column index $index: the format defines no null string")
 
     final class FieldEncodeException(val index: Int, cause: Throwable)
         extends PrinterException(s"Cannot encode column $index: ${cause.getMessage}", cause)
 
   end PrinterException
+
 
 end CsvException

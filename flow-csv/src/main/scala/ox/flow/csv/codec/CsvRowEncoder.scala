@@ -1,19 +1,30 @@
 package ox.flow.csv.codec
 
-/** Encodes one `T` into the cells of a CSV record.
+/** Encodes one record into the cells of a CSV row.
   *
-  * `S` is the settings the encoder is written for, as it is for [[CsvRowDecoder]]: an instance declaring
-  * [[ox.flow.csv.format.HasNullString]] may answer with a `null` cell, and one that does not must not, since a format with no null
-  * string has no way to write one back. Nothing checks that an instance honours what it declares.
+  * `In` is the value and `Out` the cells it becomes, as [[CsvRowDecoder]] takes cells and answers with a value. `Out` is
+  * `IArray[String]` for a format with no null string and `IArray[String | NullT]` for one that defines it: what may appear in a
+  * cell is a property of the dialect, so it is stated in the type rather than declared by a marker.
   *
-  * Contravariant in `T`, so an encoder for a wider type prints a narrower one.
+  * Contravariant in `In`, so an encoder written for a wider type prints a narrower one. `Out` is invariant: a null cell is not a
+  * refinement a format may ignore but a different way of spelling absence, and a format that cannot write one must not be handed
+  * an encoder that does - nor the other way about, since a format with a null string wants it used.
   */
-trait CsvRowEncoder[S, -T]:
-  def encodeRow(value: T): IArray[String | Null]
+trait CsvRowEncoder[-In, Out]:
+  def encodeRow(value: In): Out
 
 object CsvRowEncoder:
-  /** The encoder derived from `T`'s product shape, as [[CsvRowDecoder.derived]] is for decoding. */
-  inline given derived: [S, T] => (mir: scala.deriving.Mirror.ProductOf[T]) => CsvRowEncoder[S, T] =
-    internal.DerivedRowEncoder[S, T](
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString]
-    )
+  /** The encoders this library derives from a product's shape.
+    *
+    * In their own object rather than in [[CsvRowEncoder]]'s implicit scope, so a format finds an encoder of one's own or none at
+    * all: a derived one standing in because the other did not match would write a file that differs from what was asked for.
+    * Import these, or pass one, to ask for them.
+    */
+  object Derived:
+    /** For a format with no null string: every cell is a string. */
+    inline given plain: [In] => (mir: scala.deriving.Mirror.ProductOf[In]) => CsvRowEncoder[In, IArray[String]] =
+      internal.DerivedRowEncoder[In, String, IArray[String]](cellAdmitsNull = false)
+
+    /** For a format that defines a null string: a cell may be absent. */
+    inline given withNull: [In] => (mir: scala.deriving.Mirror.ProductOf[In]) => CsvRowEncoder[In, IArray[String | NullT]] =
+      internal.DerivedRowEncoder[In, String | NullT, IArray[String | NullT]](cellAdmitsNull = true)
