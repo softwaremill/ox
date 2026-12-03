@@ -117,7 +117,7 @@ lazy val kafka: Project = (project in file("kafka"))
       slf4j,
       logback % Test,
       "io.github.embeddedkafka" %% "embedded-kafka" % "4.4.0" % Test,
-      "org.apache.pekko" %% "pekko-connectors-kafka" % "1.2.0" % Test,
+      "org.apache.pekko" %% "pekko-connectors-kafka" % "2.0.0" % Test,
       "org.apache.pekko" %% "pekko-stream" % "2.0.0" % Test,
       scalaTest
     )
