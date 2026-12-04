@@ -3,7 +3,7 @@ package ox.flow.csv.codec.internal
 import ox.flow.csv.CsvException.ParserException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
 import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException.FieldFailure.FieldDecodeException
-import ox.flow.csv.codec.{CsvDecoder, CsvRowDecoder, MissingDataFallback, NullFallback}
+import ox.flow.csv.codec.{CsvDecoder, CsvRowDecoder, MissingDataFallback, NullFallback, NullT, RaggedArray}
 
 import scala.annotation.publicInBinary
 import scala.compiletime.*
@@ -12,7 +12,7 @@ import scala.util.control.NonFatal
 
 /** Builds the [[CsvRowDecoder]] this library derives from a product's shape.
   *
-  * A row is `IArray[String | Null]`: Apache yields `null` for cells matching the format's null string, and a row shorter than the field
+  * A row is `IArray[String | NullT]`: Apache yields `null` for cells matching the format's null string, and a row shorter than the field
   * count means the trailing fields are missing. Both are resolved per field: missing -> [[MissingDataFallback]], null -> [[NullFallback]],
   * otherwise [[CsvDecoder]].
   */
@@ -20,12 +20,12 @@ import scala.util.control.NonFatal
 private[csv] object DerivedRowDecoder:
 
   /** Per-field decoders, already specialised to what the format can produce. */
-  private[csv] final class Impl[S, T](
+  private[csv] final class Impl[T](
                                     decoders: IArray[CsvDecoder[Any]],
                                     missing: IArray[MissingDataFallback[Any] | Null],
                                     nulls: IArray[NullFallback[Any] | Null],
                                     mir: ProductOf[T]
-  ) extends CsvRowDecoder[S, T]:
+  ) extends CsvRowDecoder[IArray[String | NullT], RowDecodeException, T]:
     val size = decoders.length
 
     /** Reads one field, or returns what went wrong with it.
@@ -34,7 +34,7 @@ private[csv] object DerivedRowDecoder:
       * the rest of the parse uses - and anything else is wrapped, since what a user-written component throws is not this module's
       * vocabulary.
       */
-    private def decodeField(row: IArray[String | Null], i: Int): Either[RowDecodeException.FieldFailure, Any] =
+    private def decodeField(row: IArray[String | NullT], i: Int): Either[RowDecodeException.FieldFailure, Any] =
       if i >= row.length then
         val missingFallback = missing(i)
         if missingFallback == null then Left(RowDecodeException.FieldFailure.UnexpectedMissingColumn(i))
@@ -43,7 +43,7 @@ private[csv] object DerivedRowDecoder:
           catch case NonFatal(e) => Left(RowDecodeException.FieldFailure.MissingDecodeException(i, e))
       else
         val cell = row(i)
-        if cell == null then
+        if cell.isNullCell then
           val nullFallback = nulls(i)
           // a cell arrives as `null` only where the format defines a null string, and the fallbacks are summoned for exactly
           // those formats, so a null cell without one cannot come from a parse
@@ -53,10 +53,10 @@ private[csv] object DerivedRowDecoder:
             try Right(nullFallback.nn.nullFallback)
             catch case NonFatal(e) => Left(RowDecodeException.FieldFailure.NullDecodeException(i, e))
         else
-          try Right(decoders(i).decode(cell.nn))
-          catch case NonFatal(e) => Left(FieldDecodeException(i, cell.nn, e))
+          try Right(decoders(i).decode(cell.asString))
+          catch case NonFatal(e) => Left(FieldDecodeException(i, cell.asString, e))
 
-    def decodeRow(row: IArray[String | Null]): T =
+    def decodeRow(row: IArray[String | NullT]): T =
       // a local mutable buffer, handed straight to `fromProduct` and never seen again, so it stays an Array
       val result = new Array[Any](size)
       var failures: List[RowDecodeException.FieldFailure] = Nil
@@ -92,20 +92,20 @@ private[csv] object DerivedRowDecoder:
     *   whether rows shorter than the field count are tolerated. When true a [[MissingDataFallback]] is required for every field but the
     *   first; when false a short row fails at runtime.
     */
-  private [csv] inline def apply[S, T](
+  private [csv] inline def apply[T](
       inline formatHasNullString: Boolean,
       inline allowRaggedRows: Boolean
   )(using
       mir: ProductOf[T]
-  ): CsvRowDecoder.Default[S, T] =
+  ): CsvRowDecoder.Default[T] =
     type Fields = mir.MirroredElemTypes
     val missing: IArray[MissingDataFallback[Any] | Null] =
       inline if allowRaggedRows then summonMissingForTail[Fields] else noMissing[Fields]
     val nulls: IArray[NullFallback[Any] | Null] =
       inline if formatHasNullString then summonNulls[Fields] else noNulls[Fields]
-    val impl = new Impl[S, T](summonDecoders[Fields], missing, nulls, mir)
+    val impl = new Impl[T](summonDecoders[Fields], missing, nulls, mir)
     // a wide row is refused unless a combinator says otherwise - see CsvRowDecoder.Default.ignoreSurplus
-    CsvRowDecoder.defaultOf[S, T](impl.size)(
+    CsvRowDecoder.defaultOf[T](impl.size)(
       impl.decodeRow,
       (_, surplusCells) =>
         throw RowDecodeException(
@@ -119,16 +119,31 @@ private[csv] object DerivedRowDecoder:
     )
   end apply
 
-  /** Builds the row decoder a format with settings `S` calls for.
+  /** Builds the row decoder for a product `T`.
     *
-    * Everything [[apply]] takes is a reading of `S`, and every format made the same readings; this makes them once. A format
-    * names its settings type and gets the decoder they describe, so a new setting that bears on decoding is added here rather than at
-    * each call site.
+    * Both readings come from the row type a format hands over rather than from a settings marker: a cell can be `null` only where
+    * the format defines a null string, and a row can be short only where it is [[ox.flow.csv.codec.RaggedArray]], so the
+    * parameter the decoder accepts is what says which fallbacks it needs.
     */
-  private[csv] inline def derive[S, T](using mir: ProductOf[T]): CsvRowDecoder.Default[S, T] =
-    apply[S, T](
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasNullString],
-      ox.flow.csv.format.internal.macros.isSubtypeOf[S, ox.flow.csv.format.HasMissingData]
+  private[csv] inline def derive[T](using mir: ProductOf[T]): CsvRowDecoder.Default[T] =
+    apply[T](formatHasNullString = true, allowRaggedRows = true)
+
+  /** The decoder for a row of type `In`, with the fallbacks that row can actually require.
+    *
+    * Both readings come from `In` rather than from a setting: a cell arrives as `null` only where it is one of the row's cell
+    * types, and a field is missing only where the row may be short - that is, where it is a [[ox.flow.csv.codec.RaggedArray]].
+    * A format that produces neither needs no fallback for either, so a strict dialect asks nothing of a field but its decoder.
+    */
+  private[csv] inline def deriveFor[In, T](using mir: ProductOf[T]): CsvRowDecoder.Default[T] =
+    apply[T](
+      formatHasNullString = compiletime.summonFrom {
+        case _: (IArray[String | NullT] <:< In) => true
+        case _                                  => false
+      },
+      allowRaggedRows = compiletime.summonFrom {
+        case _: (In <:< IArray[String | NullT]) => false
+        case _                                  => true
+      }
     )
 
   /** Each typeclass is widened by subtyping while the field type is still known, so the tables need no cast. */

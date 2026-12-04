@@ -11,7 +11,7 @@ class SeedTest extends AnyFlatSpec with Matchers:
 
   "Builder.Seed" should "build once both required modes are set" in:
     val fmt = Format.Builder.Seed
-      .withHeaderMode[HeaderMode.ForceData]
+      .withHeaderMode[[T] =>> HeaderMode[T,T | Header]]
       .build[Row, Row, Any]
     supervised:
       fmt.parseCsv(Flow.fromValues("x,y\n")).toFlow.runToList() shouldBe List(Row("x", "y"))

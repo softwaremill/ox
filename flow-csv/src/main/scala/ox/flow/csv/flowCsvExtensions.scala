@@ -54,12 +54,12 @@ extension [T](f: T) def printCsv(fmt: PrinterFormat[T]): Flow[String] = fmt.writ
   *   if reading the text fails. It propagates as the reader threw it, rather than wrapped: `IOException` already says what went wrong. A
   *   failure of the parsed flow propagates as it was thrown too, from the run.
   */
-extension [Repr[_], T](f: Flow[String]) def parseCsv(fmt: ParserFormat[Repr, T]): Repr[T] = fmt.parseCsv(f)
+extension [Repr](f: Flow[String]) def parseCsv(fmt: ParserFormat[Repr]): Repr = fmt.parseCsv(f)
 
 /** Parses this flow as CSV, taking each element to be one line - see [[ParserFormat.parseCsvLines]], whose separator is the
   * format's own.
   */
-extension [Repr[_], T](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[Repr, T]): Repr[T] = fmt.parseCsvLines(f)
+extension [Repr](f: Flow[String]) def parseCsvLines(fmt: ParserFormat[Repr]): Repr = fmt.parseCsvLines(f)
 
 extension [T](rows: Flow[T])
   def toCsvFlow: CsvFlow[T] = CsvFlow(rows)
