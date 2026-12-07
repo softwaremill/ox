@@ -81,21 +81,46 @@ end HeadedCsvPrinter
 
 
 
-sealed trait ParserFormat[+Repr]:
-  /** Parses `data` into this format's representation, [[data]] is expected to contain line separators coherent with format.
+/** Parses CSV text into a dialect's own representation.
+  *
+  * A parse is the first of two stages and knows no codecs: `D` is the dialect's raw row - `IArray[String]`, or
+  * `IArray[String | NullT]` where it defines a null string - and turning that into a target type is the caller's own step,
+  * with a decoder of their choosing. Nothing here is parameterised by what the rows become.
+  *
+  * `Shape` is what the parse yields: the names beside the records where the dialect always writes them, the records alone
+  * where it never does, and [[ox.flow.csv.UndecidedCsvFlow]] where the dialect does not say - which is most of them, since
+  * whether a file carries a header is a property of whoever wrote it.
+  *
+  * Both parameters are covariant, as a producer's are, which is the mirror of [[PrinterFormat]]: there a printer accepting
+  * more is usable where one accepting less is wanted, here a parser yielding less is usable where more is accepted.
+  *
+  * A parse yields `D` and nothing else - there is no error channel. A record that cannot be read as a target type is the
+  * decoder's business in the stage after this one; a quote that is never closed leaves the tokenizer with no next record to
+  * find, so it ends the flow instead. The two are not the same kind of failure and do not travel the same way.
+  */
+trait ParserFormat[+Shape[+_], +D]:
+  /** Parses `data`, which is expected to carry the line separators this dialect's settings name.
     *
-    * When run, any failure fails stream with one of following exceptions:
-   *
-    * @throws CsvException.ParserException.DecodingException.RowDecodeException
-    *   if a raw row wasn't possible to represent as `T`
-    * @throws CsvException.ParserException.MalformedCsvException
-    *   if the text is not well-formed CSV
-    * @throws CsvException.ParserException.DecodingException.HeaderDecodeException
-    *   if the header cannot be read
+    * An element is a piece of text, not a line: records are split on the record separator alone, so elements are
+    * concatenated as they arrive and a record may span several of them, or several records share one.
+    *
+    * @throws ox.flow.csv.CsvException.ParserException.MalformedCsvException
+    *   if the text is not well-formed CSV, which leaves no record to resume at
     * @throws java.io.IOException
     *   if reading the text fails
     */
-  def parseCsv(data: Flow[String]): Repr
+  def parseCsv(data: Flow[String]): Shape[D]
+
+  /** As [[parseCsv]], but each element of `data` is one line and the dialect's separator is appended to it. */
+  def parseCsvLines(data: Flow[String]): Shape[D]
+end ParserFormat
+
+type HeadedParser[D] = ParserFormat[[d] =>> HeadedCsvFlow[d, d], D]
+
+type HeadlessParser[D] = ParserFormat[DataOnlyCsvFlow, D]
+
+type UndecidedParser[D] = ParserFormat[[d] =>> UndecidedCsvFlow[d, d], D]
+
 
   /** Same as [[parseCsv]] but line separators are filled by format at end of each element of input flow
    *
