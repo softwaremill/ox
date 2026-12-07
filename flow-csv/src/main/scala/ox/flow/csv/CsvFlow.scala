@@ -24,7 +24,6 @@ object HeadedCsvFlow:
 
   private[csv] def wrap[H, D](f: Impl[H, D]): HeadedCsvFlow[H, D] = f
 
-  private[csv] def unsafeValue[H, D](f: HeadedCsvFlow[H, D]): Flow[(H, Flow[D])] = f.underlying
 
   extension [H, D](f: HeadedCsvFlow[H, D])
 
@@ -41,7 +40,8 @@ object HeadedCsvFlow:
     /** The names first, then the records - the file's own order, at the cost of the two no longer being told apart. */
     @targetName("toFlowHeaded")
     def toFlow: Flow[H | D] = f.underlying.flatMap((h, rows) => rows.prepend(Flow.fromValues(h)))
-    
+    private[csv] def unsafeValue: Flow[(H, Flow[D])] = f.underlying
+
   //exists so that we can pattern match it on PrinterFormat
   private[csv] final class Impl[+H, +D] private[csv](val underlying: Flow[(H, Flow[D])]) extends Flow[(H, Flow[D])](
     new FlowStage[(H, Flow[D])]:
