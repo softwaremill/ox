@@ -19,16 +19,74 @@ import scala.annotation.publicInBinary
 import scala.deriving.Mirror.ProductOf
 import scala.util.control.NonFatal
 
-/** A format that both parses and prints.
+/** Writes a representation as raw CSV text, line separators included.
   *
-  * `Out` is what a parse yields and `In` what a print takes: they differ where a decoder carries its failures as elements, since a
-  * printer is handed data and can be given no failure to write. Where they are the same type the two halves meet, which is the
-  * common case - see the one-parameter [[CsvFormat]] below.
+  * A format decides two things and they are the two parameters: `Shape` is what it accepts - the header beside the records,
+  * the records alone, or either - and `D` is the cells it writes, `IArray[String]` or `IArray[String | NullT]` where the
+  * dialect defines a null string. One cell type and not two, because the backend has no header concept: a header record is
+  * written exactly as a first data record is.
+  *
+  * Both are contravariant, as a consumer's parameters are. `Shape` being so is what lets a lenient printer stand in for a
+  * strict one. `D` being so lets a printer that can write a null cell stand in where one that cannot is demanded: the
+  * capability is then unreachable, since the slot's own type admits no null cell to hand it, so what is accepted is a
+  * printer able to write everything the slot can produce.
   */
-type CsvFormatOf[Repr[_], Out, In] = ParserFormat[Repr[Out]] & PrinterFormat[Repr[In]]
+trait PrinterFormat[-Shape[+_], -D]:
+  /** Writes the representation as raw CSV text, line separators included. */
+  def writeCsv(x: Shape[D]): Flow[String]
 
-/** A format whose parse and print are over the same type. */
-type CsvFormat[Repr[_], T] = CsvFormatOf[Repr, T, T]
+/** Requires a header: the first record written is the column names. */
+type HeadedPrinter[D] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d], D]
+
+/** Requires data alone: no header is written. */
+type HeadlessPrinter[D] = PrinterFormat[HeadlessCsvFlow, D]
+
+/** Accepts either shape, and so also [[ox.flow.csv.UndecidedCsvFlow]], whose bound is this union.
+  *
+  * A value of it is the widest demand a printer can make and therefore the narrowest printer type: by contravariance a
+  * `LenientPrinter` conforms to both [[HeadedPrinter]] and [[HeadlessPrinter]], while neither of those conforms to it.
+  */
+type LenientPrinter[D] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | HeadlessCsvFlow[d], D]
+
+/** A printer over either shape, built from one printer per shape.
+  *
+  * It holds no rendering of its own: it decides which arm it was handed and forwards. Whatever the wrapped printers do about
+  * quoting, the null string or the backend's settings is what this does, because it does nothing else.
+  */
+final class AltCsvPrinter[D](headed: HeadedPrinter[D], headless: HeadlessPrinter[D])
+    extends PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | HeadlessCsvFlow[d], D]:
+  def writeCsv(x: HeadedCsvFlow[D, D] | HeadlessCsvFlow[D]): Flow[String] =
+    // The headed arm is our own final class, so this is a real class test. The headless arm is a bare Flow and so has no class
+    // of its own to test - it is the fallthrough, which is why the headed case must come first. Erasure drops H and D, but
+    // only HeadedCsvFlow.apply and UndecidedCsvFlow.fromHeaded build one and both fix them from the same parameters, so the cast
+    // restores what erasure took and cannot convert.
+    x match
+      case h: HeadedFlowImpl[D @unchecked, D @unchecked] => headed.writeCsv(HeadedCsvFlow.wrap(h))
+      case hl: Flow[D @unchecked] => headless.writeCsv(hl)
+end AltCsvPrinter
+
+/** Writes the records alone, as the dialect's own cells.
+  *
+  * The shape is already flat, so there is nothing to unwind: the records go to the backend as they stand.
+  */
+final class HeadlessCsvPrinter[D <: IArray[String | NullT]](format: Format.RawCsvFormat)
+    extends PrinterFormat[HeadlessCsvFlow, D]:
+  def writeCsv(x: HeadlessCsvFlow[D]): Flow[String] = Format.printRows(format, x)
+end HeadlessCsvPrinter
+
+/** Writes the column names, then the records.
+  *
+  * The names are written as a record like any other, which is what the backend does with a header: it has no header concept,
+  * so a first `printRecord` and a header are the same bytes. Nothing here configures one.
+  */
+final class HeadedCsvPrinter[D <: IArray[String | NullT]](format: Format.RawCsvFormat)
+    extends PrinterFormat[[d] =>> HeadedCsvFlow[d, d], D]:
+  def writeCsv(x: HeadedCsvFlow[D, D]): Flow[String] =
+    Format.printRows(format, x.data.prepend(Flow.fromValues(x.header)))
+end HeadedCsvPrinter
+
+
+
 
 sealed trait ParserFormat[+Repr]:
   /** Parses `data` into this format's representation, [[data]] is expected to contain line separators coherent with format.
