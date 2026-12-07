@@ -60,9 +60,9 @@ object CsvEncoder:
     * `T <: T | NullT` and the trait is contravariant - which is why there is no third given widening a plain encoder.
     */
   given orNull: [T] => (e: PureEncoder[T]) => WithNullEncoder[T | NullT] =
-    value => if value == null then NullT.nullCell else e.encode(value.asInstanceOf[T])
+    value => if value == null then NullT else e.encode(value.asInstanceOf[T])
 
   given opt: [T] => (e: PureEncoder[T]) => WithNullEncoder[Option[T]] =
-    value => value.fold(NullT.nullCell)(e.encode)
+    value => value.fold(NullT)(e.encode)
 
 end CsvEncoder
