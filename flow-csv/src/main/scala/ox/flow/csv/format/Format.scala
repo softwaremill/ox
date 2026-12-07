@@ -31,39 +31,32 @@ import scala.util.control.NonFatal
   * capability is then unreachable, since the slot's own type admits no null cell to hand it, so what is accepted is a
   * printer able to write everything the slot can produce.
   */
-trait PrinterFormat[-Shape[+_], -D]:
+trait PrinterFormat[-Shape[+_], -T]:
   /** Writes the representation as raw CSV text, line separators included. */
-  def writeCsv(x: Shape[D]): Flow[String]
+  def writeCsv(x: Shape[T]): Flow[String]
 
-/** Requires a header: the first record written is the column names. */
-type HeadedPrinter[D] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d], D]
+object PrinterFormat:
+  /** Printer that requires shape of [[HeadedCsvFlow]]*/
+  type HeadedPrinter[T] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d], T]
 
-/** Requires data alone: no header is written. */
-type HeadlessPrinter[D] = PrinterFormat[HeadlessCsvFlow, D]
 
-/** Accepts either shape, and so also [[ox.flow.csv.UndecidedCsvFlow]], whose bound is this union.
-  *
-  * A value of it is the widest demand a printer can make and therefore the narrowest printer type: by contravariance a
-  * `LenientPrinter` conforms to both [[HeadedPrinter]] and [[HeadlessPrinter]], while neither of those conforms to it.
-  */
-type LenientPrinter[D] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | HeadlessCsvFlow[d], D]
+  /** PrinterFormat that requires shape of [[DataOnlyCsvFlow]]*/
+  type HeadlessPrinter[D] = PrinterFormat[DataOnlyCsvFlow, D]
 
-/** A printer over either shape, built from one printer per shape.
-  *
-  * It holds no rendering of its own: it decides which arm it was handed and forwards. Whatever the wrapped printers do about
-  * quoting, the null string or the backend's settings is what this does, because it does nothing else.
-  */
-final class AltCsvPrinter[D](headed: HeadedPrinter[D], headless: HeadlessPrinter[D])
-    extends PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | HeadlessCsvFlow[d], D]:
-  def writeCsv(x: HeadedCsvFlow[D, D] | HeadlessCsvFlow[D]): Flow[String] =
-    // The headed arm is our own final class, so this is a real class test. The headless arm is a bare Flow and so has no class
-    // of its own to test - it is the fallthrough, which is why the headed case must come first. Erasure drops H and D, but
-    // only HeadedCsvFlow.apply and UndecidedCsvFlow.fromHeaded build one and both fix them from the same parameters, so the cast
-    // restores what erasure took and cannot convert.
-    x match
-      case h: HeadedFlowImpl[D @unchecked, D @unchecked] => headed.writeCsv(HeadedCsvFlow.wrap(h))
-      case hl: Flow[D @unchecked] => headless.writeCsv(hl)
-end AltCsvPrinter
+  /**
+   * PrinterFormat that makes no requirement on shape, and can accept [[HeadedPrinter]], [[HeadlessPrinter]] and also [[UndecidedCsvFlow]] in particular.
+    */
+  type LenientPrinter[D] = PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | DataOnlyCsvFlow[d], D]
+
+  object LenientPrinter:
+    trait Impl[D](headed: HeadedPrinter[D], headless: HeadlessPrinter[D]) extends PrinterFormat[[d] =>> HeadedCsvFlow[d, d] | DataOnlyCsvFlow[d], D]:
+      def writeCsv(x: HeadedCsvFlow[D, D] | DataOnlyCsvFlow[D]): Flow[String] =
+        // HeadedCsvFlow.Impl is class fully owned by ox, and HeadedCsvFlow is encapsulated so that it has only this implementation
+        x match
+          case h: HeadedCsvFlow.Impl[D @unchecked, D @unchecked] => headed.writeCsv(HeadedCsvFlow.wrap(h))
+          case hl: Flow[D @unchecked] => headless.writeCsv(hl)
+
+
 
 /** Writes the records alone, as the dialect's own cells.
   *
