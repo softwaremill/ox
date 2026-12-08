@@ -37,3 +37,12 @@ enum HeaderMode[Shape[+_]]:
     */
   case Undecided extends HeaderMode[[d] =>> UndecidedCsvFlow[d]]
 end HeaderMode
+object HeaderMode:
+  type ForceHeader = ForceHeader.type
+
+  type ForceData = ForceData.type
+
+  type DropFirstLine = DropFirstLine.type
+
+  type Undecided = Undecided.type
+end HeaderMode
