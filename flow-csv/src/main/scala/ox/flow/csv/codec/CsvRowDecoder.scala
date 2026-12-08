@@ -36,6 +36,18 @@ trait CsvRowDecoder[-In, +Out]:
   * Not a type of its own: `In` is the decoder's own parameter, so asking for the names is asking for a different `In`, and a
   * decoder that reads records alone is neither widened nor made to ignore something it was not written for.
   */
+/** A record, and the header the file it came from carried.
+  *
+  * What a decoder is handed where it was written to read the column names: the header is the one the parse split off, shared by
+  * every record of that file rather than copied into each, so this is two references and nothing more.
+  *
+  * Being handed the names is not the same as matching by them. A decoder taking this may read them, ignore them, or read the
+  * cells positionally - what it does is its own business, which is why the method that asks for one promises only that the names
+  * are there. Matching a file's columns to a target's fields is a promise only a derivation can keep, since only it knows what
+  * the fields are called.
+  */
+final case class WithHeaderContext[+H, +D](header: H, dataRow: D)
+
 type HeaderAwareDecoder[H, D, +Out] = CsvRowDecoder[WithHeaderContext[H, D], Out]
 
 object CsvRowDecoder:
