@@ -3,9 +3,8 @@ package ox.flow.csv.format
 import org.apache.commons.csv.CSVFormat.Builder as ApacheCSVBuilder
 import org.apache.commons.csv.{DuplicateHeaderMode, CSVException as ApacheCSVException, CSVFormat as ApacheCSVFormat, CSVRecord as ApacheCSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
-import ox.flow.csv.{Comment, CommentedHeader, CsvFlow, DataOnlyCsvFlow, FullCsvFlow, HeadedCsvFlow, HeadedFlowImpl, HeadedFullCsvFlow, HeadedOptCsvFlow, Header, HeaderLike, UndecidedCsvFlow}
-import ox.flow.csv.codec.{CsvHeaderEncoder, CsvRowDecoder, CsvRowEncoder, NullT, RaggedArray, Row}
-import ox.flow.csv.codec.Row.{HeaderOrData, NullableCell, PlainCell, Row, SquareRow}
+import ox.flow.csv.{Comment, DataOnlyCsvFlow, HeadedCsvFlow, UndecidedCsvFlow}
+import ox.flow.csv.codec.{NullT, Row}
 import ox.flow.csv.codec.internal.{DerivedRowDecoder, DerivedRowEncoder}
 import ox.flow.csv.format.internal.macros
 import ox.flow.csv.internal.ChannelReader
@@ -451,36 +450,6 @@ object Format:
 
 
 
-  /** The parse half of a dialect, waiting for the decoder to say what it answers with.
-    *
-    * Two stages, because a type parameter list is all or nothing: a caller names `Dec` and `E` is read from whichever decoder is
-    * found, which one list could not do - naming `Dec` there would force `E` to be written too. The dialect's own facts are the
-    * class's parameters, so the second stage adds nothing but the summon.
-    */
-  final class ParserOf[Dec, DecIn, S](format: RawCsvFormat, builder: Builder[S]):
-    inline def apply[E]()(using rowDecoder: CsvRowDecoder[DecIn, E, Dec]): ParserFormat[HeadedOptCsvFlow[Either[E, Dec]]] =
-      Format.optionalHeaderParser[E, Dec, DecIn, S](format, builder, rowDecoder)
-
-  final class NoHeaderParserOf[Dec, DecIn, S](format: RawCsvFormat, builder: Builder[S]):
-    inline def apply[E]()(using rowDecoder: CsvRowDecoder[DecIn, E, Dec]): ParserFormat[CsvFlow[Either[E, Dec]]] =
-      Format.noHeaderParser[E, Dec, DecIn, S](format, builder, rowDecoder)
-
-  /** Both halves, `E` read from the decoder as for [[ParserOf]] while the printer takes the plain `Dec`. */
-  final class BothOf[Dec, DecIn, EncOut <: IArray[String | NullT], S](format: RawCsvFormat, builder: Builder[S]):
-    inline def apply[E]()(using
-        rowDecoder: CsvRowDecoder[DecIn, E, Dec],
-        rowEncoder: CsvRowEncoder[Dec, EncOut]
-    ): CsvFormatOf[HeadedOptCsvFlow, Either[E, Dec], Dec] =
-      Format.optionalHeader[E, Dec, Dec, DecIn, EncOut, S](format, builder, rowDecoder, rowEncoder)
-
-  final class NoHeaderBothOf[Dec, DecIn, EncOut <: IArray[String | NullT], S](format: RawCsvFormat, builder: Builder[S]):
-    inline def apply[E]()(using
-        rowDecoder: CsvRowDecoder[DecIn, E, Dec],
-        rowEncoder: CsvRowEncoder[Dec, EncOut]
-    ): CsvFormatOf[CsvFlow, Either[E, Dec], Dec] =
-      Format.noHeader[E, Dec, Dec, DecIn, EncOut, S](format, builder, rowDecoder, rowEncoder)
-
-
   sealed trait Builder[S]:
 
     /** The dialect accumulated so far, as plain data. A DSL step copies this and widens `S`; the Apache format is materialised once, by
@@ -490,64 +459,6 @@ object Format:
     private[csv] def settings: Builder.Settings
 
   object Builder:
-
-    /* The shapes parsing can yield. Each is lazy: nothing is read until the outer flow is run.
-     *
-     * The outer flow holds at most one element - the header, and the rows drawing from the same parse. It is empty when the source held no
-     * record at all, so an empty file is the empty outer flow rather than a header-less element: absence of content and absence of a header
-     * are different things and are told apart here. The rows are only valid while that element is being handled, see
-     * [[ParserFormat.parseData]].
-     *
-     * Two axes. Comments widen: a [[Header]] is one member of the union a comment-reading shape holds, so a shape that never reads
-     * comments is accepted wherever one that may is expected. Presence does not: `Header` is not an `Option`, so pushing a certain
-     * header into a shape that allows none is a `map` to `Some` on the caller's side.
-     */
-    extension [S](self: Builder[S])
-      /** Builds the format for `T` from the settings `S` carries.
-        *
-        * `S` decides both the stream shape and which typeclasses each field must provide:
-        *   - [[NullString]] present: cells can arrive as `null`, so a [[ox.flow.csv.codec.NullFallback]] is required
-        *   - [[HeaderModeSetting]] present: the stream may carry a [[ox.flow.csv.Header]]
-        *
-        * `transparent` so the caller gets the precise format type back. The reduction needs `T` to be concrete, which it is at a call site;
-        * the predefined formats instead call the shape-specific builders in [[Format]] directly, since they know their shape statically.
-        *
-        * The header mode decides which of these it is, and nothing else does - the aliases are in the body:
-        *   - [[HeaderMode.ForceHeaderSized]] - `CsvFormat[HeadedCsvFlow, T]`, a header either side of the parse
-        *   - [[HeaderMode.ForceData]] - [[Headerless]] both ways, no header to carry
-        *   - [[HeaderMode.DataOrElseHeader]] - `CsvFormat[HeadedOptCsvFlow, T]`, the header is whatever the first record
-        *     turned out to be
-        *
-        * A [[CommentMarker]] gives each its commented counterpart, where the header may carry the comments that preceded it and a
-        * [[Comment]] may appear among the rows.
-        *
-        * A mode of one's own lands on whichever of the three its `Out` fits, so the list is the shapes rather than the modes.
-        *
-        * The two parameters differ for the header shapes: a parse that reads a header has started one, so it yields its result under
-        * `(ox: Ox) ?=>` and the rows are a [[CFlow]] of that scope, while a print is handed data and takes the bare tuple. See
-        * [[ParserFormat.parseCsv]] for what that means for the rows' lifetime.
-        */
-      transparent inline def build[E, Dec, Enc, DecIn, EncOut <: IArray[String | NullT]](using rowDecoder: CsvRowDecoder[DecIn, E, Dec], rowEncoder: CsvRowEncoder[Enc, EncOut]): Any = // builds a PrinterFormat, a ParserFormat, or both
-        // the shapes `build` can reduce to: one per header mode, and a commented counterpart of each for a format that reads comments
-
-
-        // building the Apache format is what validates the settings
-        val format = RawCsvFormat.fromSettingsValidated(self.settings)
-        // Classified by what the mode returns, not by which class it is, so a mode of one's own picks the shape too.
-        //
-        // Narrowest `Out` first, the order covariance would have resolved: `Header` and `T` are each below their union, so a mode
-        // that commits to one shape is tried before one that leaves the choice open. `Out` is in fact invariant - see [[HeaderMode]] - so
-        // the three are mutually exclusive, and `S` carrying no mode or several is rejected while the first of them is read.
-        inline if macros.isNothing[S] then
-          compiletime.error("Cannot build a format: the settings type is Nothing, so no header mode can be read from it.")
-        else inline if macros.headerModeIsForcedHeader[S, Dec] then forcedHeader[E, Dec, Enc, DecIn, EncOut, S](format, self, rowDecoder, rowEncoder): CsvFormatOf[HeadedCsvFlow, Either[E, Dec], Enc]
-        else inline if macros.headerModeIsForcedData[S, Dec] then noHeader[E, Dec, Enc, DecIn, EncOut, S](format, self, rowDecoder, rowEncoder): CsvFormatOf[CsvFlow, Either[E, Dec], Enc]
-        else inline if macros.headerModeIsOptionalHeader[S, Dec] then optionalHeader[E, Dec, Enc, DecIn, EncOut, S](format, self, rowDecoder, rowEncoder): CsvFormatOf[HeadedOptCsvFlow, Either[E, Dec], Enc]
-        else
-          compiletime.error(
-            "Cannot build a format: the header mode returns neither a Header, nor the row type, nor their union, so no stream shape fits it."
-          )
-    end extension
 
     /** The settings a dialect is adjusted through, starting from one of the seeds above.
       *
@@ -706,44 +617,40 @@ object Format:
   @publicInBinary private[csv] lazy val PostgreSqlTextApache: RawCsvFormat =
     RawCsvFormat.fromSettingsValidated(Builder.PostgreSqlText.settings)
 
-  /** Runs a [[HeaderMode]], keeping what it throws inside [[CsvException]].
-    *
-    * The mode is user-written, so what it throws is not this module's vocabulary. A [[CsvException]] it raises itself passes
-    * through - it already says what went wrong in the terms the rest of the parse uses.
-    */
-  private def decodingHeader[T, Out <: T | Header](
-      firstRowOf: HeaderMode[T, Out],
-      cells: IArray[String | NullT],
-      decodeRow: IArray[String | NullT] => T
-  ): Out =
-    try firstRowOf.decode(cells, decodeRow)
-    catch
-      case e: CsvException => throw e
-      case NonFatal(e)     => throw CsvException.ParserException.DecodingException.HeaderDecodeException(e)
-
   private def adaptAndRethrow(e: Throwable): Nothing =
     e match
-      case ChannelClosedException.Error(reason)                  => throw reason // unwrapping same as flow-json
-      case u: java.io.UncheckedIOException if u.getCause != null =>
-        adaptAndRethrow(u.getCause.nn) // because apache uses this to hide checked semantics of IOException
-      case csv: ApacheCSVException => throw CsvException.ParserException.MalformedCsvException(csv.getMessage) // not to leak apache-specific types
-      case other                   => throw other
+      case ChannelClosedException.Error(reason)                  => throw reason //unwrapping same as flow-json
+      case u: java.io.UncheckedIOException if u.getCause != null => adaptAndRethrow(u.getCause.nn) //because apache uses this to hide checked semantics of IOException
+      case csv: ApacheCSVException                               => throw CsvException.ParserException.MalformedCsvException(csv.getMessage) //not to leak apache-specific types
+      case other                                                 => throw other
 
-  /** Runs the text through Apache's parser.
+  private def adaptExceptions[T](body: => T): T =
+    try body
+    catch case e: Throwable => adaptAndRethrow(e)
+
+  /** Closes `closeable`, so that a failure of the close never replaces the one already propagating.
     *
-    * The iterator is driven by hand rather than with `forEach`, so that `emit` runs outside the engine's frames: each engine call is then
-    * the only thing a [[adaptExceptions]] catch can see, and a downstream failure propagates on its own without being mistaken for a
-    * backend one.
+    * Same shape as `ox.flow.FlowIOOps.close`: with a failure in flight the close failure is attached to it as suppressed, and only without
+    * one does it propagate on its own. A `finally` that merely closes would drop the original.
+    *
+    * `Closeable.close` is declared to throw, which is the whole contract this has to hold up against - what the parser and printer happen
+    * to close today does not come into it.
     */
+  private[csv] def closeSuppressing(closeable: java.io.Closeable, cause: Throwable | Null): Unit =
+    try closeable.close()
+    catch
+      case NonFatal(closeException) =>
+        if cause == null then adaptAndRethrow(closeException) else cause.nn.addSuppressed(closeException)
+
   /** Ends each element with `separator`, so that a flow of lines reads as a flow of records.
     *
     * A line that carries one already would otherwise gain a second, and so an empty record between every pair of rows, which the
     * formats that ignore empty lines would hide and the rest would fail on.
     */
-  private def terminateLines(data: Flow[String], separator: String): Flow[String] =
+  private[csv] def terminateLines(data: Flow[String], separator: String): Flow[String] =
     data.map(line => if line.endsWith(separator) then line else line + separator)
 
-  private def parseRows(format: RawCsvFormat, data: Flow[String])(using BufferCapacity): Flow[ApacheCSVRecord] =
+  private[csv] def parseRows(format: RawCsvFormat, data: Flow[String])(using BufferCapacity): Flow[ApacheCSVRecord] =
     Flow.usingEmit: emit =>
       // the body of `unsupervised` runs on the calling thread, so `emit` is called from it as well (as required),
       // while the flow producing the text is run in a fork by `runToChannel`
@@ -760,6 +667,7 @@ object Format:
         finally closeSuppressing(parser, failure)
         end try
   end parseRows
+
 
   /** The comment lines Apache collected before this record, one [[Comment]] each.
     *
@@ -783,53 +691,12 @@ object Format:
 
   /** The record's cells, where the dialect defines no null string.
     *
-    * The cast is what the absence of a null string buys: Apache yields `null` for a cell only where one is configured, so a
-    * dialect without one cannot produce a cell that is not a `String`, and the narrower type is a fact about the settings
-    * rather than a claim about the data. Both come from the same seed, which is what keeps the two in step.
+    * The narrower type is a fact about the settings rather than a claim about the data: Apache yields `null` for a cell only
+    * where a null string is configured, so a dialect without one cannot produce a cell that is not a `String`. Both the format
+    * and this come from the same seed, which is what keeps the two in step.
     */
   private[csv] def plainRowOf(record: ApacheCSVRecord): Row.Plain =
     IArray.unsafeFromArray(record.values())
-
-  /** `decoder`, reading records rather than cells, so that a row which cannot be read says which line it was.
-    *
-    * The decoder is handed cells and knows neither the line nor that it should report one; this is where both are known, so this
-    * is where a failure is given its position. A decoder that answers with the failure rather than throwing it - see
-    * [[ox.flow.csv.codec.CsvRowDecoder.attempting]] - has already made it a value by the time it arrives, so the value is filled
-    * in too: otherwise a carried failure would report no line at all, which is the one thing it most needs to say.
-    */
-  private def perRecord[S >: IArray[String | NullT], R](decoder: CsvRowDecoder[S, R]): ApacheCSVRecord => R =
-    perRecordOf(decoder.decodeRow)
-
-  private def perRecordOf[R](decodeRow: IArray[String | NullT] => R): ApacheCSVRecord => R = record =>
-    val cells = cellsOf(record)
-    try
-      decodeRow(cells) match
-        // `at` answers a RowDecodeException, which is one of `R`'s own cases here: this branch is only reached where the decoder
-        // answered with one, so the result it produces fits where the original did
-        case e: RowDecodeException =>
-          e.at(record.getRecordNumber, cells) match
-            case placed: R @unchecked => placed
-        case other => other
-    catch case e: RowDecodeException => throw e.at(record.getRecordNumber, cells)
-
-
-  private def adaptExceptions[T](body: => T): T =
-    try body
-    catch case e: Throwable => adaptAndRethrow(e)
-
-  /** Closes `closeable`, so that a failure of the close never replaces the one already propagating.
-    *
-    * Same shape as `ox.flow.FlowIOOps.close`: with a failure in flight the close failure is attached to it as suppressed, and only without
-    * one does it propagate on its own. A `finally` that merely closes would drop the original.
-    *
-    * `Closeable.close` is declared to throw, which is the whole contract this has to hold up against - what the parser and printer happen
-    * to close today does not come into it.
-    */
-  private[csv] def closeSuppressing(closeable: java.io.Closeable, cause: Throwable | Null): Unit =
-    try closeable.close()
-    catch
-      case NonFatal(closeException) =>
-        if cause == null then adaptAndRethrow(closeException) else cause.nn.addSuppressed(closeException)
 
   private[csv] def printRows(format: RawCsvFormat, data: Flow[IArray[String | NullT]]): Flow[String] =
     val underlying = format.underlying
@@ -852,99 +719,6 @@ object Format:
       end try
   end printRows
 
-  private final class OptionalHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut],
-      firstRowOf: HeaderMode[Out, Header | Out]
-  ) extends ParserFormat[HeadedOptCsvFlow[Out]]:
-
-    /** No comment marker is wired into parsing yet, so the stream carries none and the rows are `T` alone.
-      *
-      * What the first record is comes from [[FirstRow]], which for this shape may answer either way. An empty source has no first record
-      * and so no header: that is [[NoHeader]] with no rows, not a failure - a header is optional here.
-      */
-    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
-
-
-    def parseCsv(data: Flow[String]): HeadedOptCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
-
-
-    /** The parse both forms share.
-      *
-      * The header is read through `rowDecoder` itself whichever form this is, since deciding whether the first record is data
-      * means asking whether it decodes; only the rows after it go through `decoder`, so a header that fits nothing is a
-      * [[Header]] rather than an element reporting a failure.
-      */
-    private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedOptCsvFlow[R] =
-      ox.flow.csv.HeadedOptCsvFlow.wrap:
-        splitFirstRecord(format, data) { firstRow =>
-          decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow) match
-            case h: Header => Some(h)
-            case _         => None
-        }.map: (header, rows) =>
-          (header, rows.map(decode))
-
-    /** Prints each element where its rows are live: the pair is only valid while the element carrying it is being handled, so the
-      * records are pulled inside that element rather than the pair being taken out of it.
-      */
-    def writeCsv(data: HeadedOptCsvFlow[In]): Flow[String] =
-      printRows(
-        format,
-        Flow.usingEmit: emit =>
-          ox.flow.csv.HeadedOptCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
-            val headerRow =
-              header.fold(Flow.empty[IArray[String | NullT]])(h => Flow.fromValues(IArray.from[String | NullT](h.names)))
-            headerRow.concat(rows.map(rowEncoder.encodeRow)).runToEmit(emit)
-      )
-  end OptionalHeaderFormat
-
-
-  /** Parses only: no encoder, and so no print to ask for one. */
-  private final class OptionalHeaderParser[Out](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: IArray[String | NullT] => Out,
-      firstRowOf: HeaderMode[Out, Header | Out]
-  ) extends ParserFormat[HeadedOptCsvFlow[Out]]:
-    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
-    def parseCsv(data: Flow[String]): HeadedOptCsvFlow[Out] =
-      ox.flow.csv.HeadedOptCsvFlow.wrap:
-        splitFirstRecord(format, data) { firstRow =>
-          decodingHeader(firstRowOf, firstRow, rowDecoder) match
-            case h: Header => Some(h)
-            case _         => None
-        }.map: (header, rows) =>
-          (header, rows.map(perRecordOf(rowDecoder)))
-  end OptionalHeaderParser
-
-  /** Parses only, for a format with no header. */
-  private final class NoHeaderParser[Out](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: IArray[String | NullT] => Out
-  ) extends ParserFormat[CsvFlow[Out]]:
-    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
-    def parseCsv(data: Flow[String]): CsvFlow[Out] =
-      ox.flow.csv.CsvFlow(parseRows(format, data).map(perRecordOf(rowDecoder)))
-  end NoHeaderParser
-
-
-  /** Splits the first record off, so the header can be a value while the rows stay a description.
-    *
-    * One parse, one scope, one iterator: the parser is opened here, the first record pulled from it by hand, and the remaining ones handed
-    * on as a flow that pulls from the same iterator. Nothing crosses a second channel - `parseRows` is not involved, since re-pulling what
-    * the iterator already yields would mean another fork and another scope.
-    *
-    * The parse belongs to the caller's scope, not one opened and closed around an emit: the fork producing the text is the caller's, and
-    * the parser is closed when that scope ends. The rows are therefore valid for as long as that scope lives. They cannot outlive it -
-    * running them afterwards finds the parser closed and the fork joined.
-    *
-    * The first record is handed back as it stands, `rowOf` having turned it into the dialect's own row like any other: what it
-    * means is not read here. On an empty source there is no first record and the flow is empty - absence of content and a file
-    * whose first record happens to be names are different things, and the first is said by there being no element at all.
-    */
   private[csv] def splitFirstRecord[D](format: RawCsvFormat, data: Flow[String], rowOf: ApacheCSVRecord => D)(using
       BufferCapacity
   ): HeadedCsvFlow[D, D] =
@@ -972,207 +746,6 @@ object Format:
             end try
   end splitFirstRecord
 
-  private final class NoHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut]
-  ) extends ParserFormat[CsvFlow[Out]]
-      :
-
-    /** No header, so nothing has to be read before the rows: this is a description, needing no scope of its own. */
-    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
-
-
-    def parseCsv(data: Flow[String]): CsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
-
-
-    private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): CsvFlow[R] =
-      ox.flow.csv.CsvFlow(parseRows(format, data).map(decode))
-
-    def writeCsv(data: CsvFlow[In]): Flow[String] =
-      printRows(
-        format,
-        Flow.usingEmit: emit =>
-          ox.flow.csv.CsvFlow.unsafeValue(data).runForeach((_, rows) => rows.map(rowEncoder.encodeRow).runToEmit(emit))
-      )
-  end NoHeaderFormat
-
-  /** The first record is always the header, never data - unlike [[OptionalHeaderFormat]], which tries to parse it first. */
-  private final class ForcedHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut],
-      firstRowOf: HeaderMode[Out, Header]
-  ) extends ParserFormat[HeadedCsvFlow[Out]]:
-
-    /** The first record is the header, always - it is never tried as data first. A header is in the result type, so there is no shape
-      * this can return without one.
-      *
-      * An empty source is an empty flow, not a failure: with no record there is nothing to carry a header beside, which is the same
-      * answer every other shape gives. A record that is present but cannot be read as a header is a different thing, and surfaces
-      * as a [[CsvException.ParserException.DecodingException.HeaderDecodeException]] from the mode that refused it.
-      */
-    def parseCsvLines(data: Flow[String]) = parseCsv(terminateLines(data, settings.recordSeparator))
-
-
-    def parseCsv(data: Flow[String]): HeadedCsvFlow[Out] = parseWith(data, perRecord(rowDecoder))
-
-    /** The first record is read as a header whatever it holds, so nothing about it is carried among the rows: only the rows after
-      * it can be a [[RowDecodeException]].
-      */
-
-    private def parseWith[R](data: Flow[String], decode: ApacheCSVRecord => R): HeadedCsvFlow[R] =
-      ox.flow.csv.HeadedCsvFlow.wrap:
-        splitFirstRecord(format, data) { firstRow =>
-          Some(decodingHeader(firstRowOf, firstRow, rowDecoder.decodeRow))
-        }.map: (header, rows) =>
-          val present = header match
-            case s: Some[Header] => s
-            case None            => throw IllegalStateException("the first-record callback of a forced-header format answered None")
-          (present, rows.map(decode))
-
-    /** The header is in the type, so there is none to fall back on: a stream without one cannot be handed here at all. As for the
-      * optional-header shape, each element's rows are pulled where they are live.
-      */
-    def writeCsv(data: HeadedCsvFlow[In]): Flow[String] =
-      printRows(
-        format,
-        Flow.usingEmit: emit =>
-          ox.flow.csv.HeadedCsvFlow.unsafeValue(data).runForeach: (header, rows) =>
-            Flow
-              .fromValues(IArray.from[String | NullT](header.value.names))
-              .concat(rows.map(rowEncoder.encodeRow))
-              .runToEmit(emit)
-      )
-  end ForcedHeaderFormat
-
-  @publicInBinary
-  private[csv] def optionalHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut],
-      firstRowOf: HeaderMode[Out, Header | Out]
-  ): CsvFormatOf[HeadedOptCsvFlow, Out, In] =
-    new OptionalHeaderFormat[Out, In, EncOut](format, settings, rowDecoder, rowEncoder, firstRowOf)
-
-  @publicInBinary
-  private[csv] def noHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut]
-  ): CsvFormatOf[CsvFlow, Out, In] =
-    new NoHeaderFormat[Out, In, EncOut](format, settings, rowDecoder, rowEncoder)
-
-  @publicInBinary
-  private[csv] def forcedHeaderFormat[Out, In, EncOut <: IArray[String | NullT]](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: CsvRowDecoder[IArray[String | NullT], Out],
-      rowEncoder: CsvRowEncoder[In, EncOut],
-      firstRowOf: HeaderMode[Out, Header]
-  ): CsvFormatOf[HeadedCsvFlow, Out, In] =
-    new ForcedHeaderFormat[Out, In, EncOut](format, settings, rowDecoder, rowEncoder, firstRowOf)
-
-  @publicInBinary
-  private[csv] def optionalHeaderParserFormat[Out](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: IArray[String | NullT] => Out,
-      firstRowOf: HeaderMode[Out, Header | Out]
-  ): ParserFormat[HeadedOptCsvFlow[Out]] =
-    new OptionalHeaderParser[Out](format, settings, rowDecoder, firstRowOf)
-
-  @publicInBinary
-  private[csv] def noHeaderParserFormat[Out](
-      format: RawCsvFormat,
-      settings: Builder.Settings,
-      rowDecoder: IArray[String | NullT] => Out
-  ): ParserFormat[CsvFlow[Out]] =
-    new NoHeaderParser[Out](format, settings, rowDecoder)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  /** Parses only, reading the header mode from `S` as the full shapes do. */
-  private[csv] inline def optionalHeaderParser[E, Dec, DecIn, S](
-      format: RawCsvFormat,
-      builder: Builder[S],
-      rowDecoder: CsvRowDecoder[DecIn, E, Dec]
-  ): ParserFormat[HeadedOptCsvFlow[Either[E, Dec]]] =
-    optionalHeaderParserFormat[Either[E, Dec]](
-      format,
-      builder.settings,
-      rowDecoder.asInstanceOf[CsvRowDecoder[IArray[String | NullT], E, Dec]].decodeRow,
-      macros.summonHeaderMode[S, Either[E, Dec], Header | Either[E, Dec]]
-    )
-
-  private[csv] inline def noHeaderParser[E, Dec, DecIn, S](
-      format: RawCsvFormat,
-      builder: Builder[S],
-      rowDecoder: CsvRowDecoder[DecIn, E, Dec]
-  ): ParserFormat[CsvFlow[Either[E, Dec]]] =
-    noHeaderParserFormat[Either[E, Dec]](
-      format,
-      builder.settings,
-      rowDecoder.asInstanceOf[CsvRowDecoder[IArray[String | NullT], E, Dec]].decodeRow
-    )
-
-  private[csv] inline def optionalHeader[E, Dec, In, DecIn, EncOut <: IArray[String | NullT], S](
-      format: RawCsvFormat,
-      builder: Builder[S],
-      rowDecoder: CsvRowDecoder[DecIn, E, Dec],
-      rowEncoder: CsvRowEncoder[In, EncOut]
-  ): CsvFormatOf[HeadedOptCsvFlow, Either[E, Dec], In] =
-    optionalHeaderFormat[Either[E, Dec], In, EncOut](
-      format,
-      builder.settings,
-      rowDecoder.asInstanceOf[CsvRowDecoder[IArray[String | NullT], E, Dec]],
-      rowEncoder,
-      macros.summonHeaderMode[S, Either[E, Dec], Header | Either[E, Dec]]
-    )
-  end optionalHeader
-
-  private[csv] inline def noHeader[E, Dec, In, DecIn, EncOut <: IArray[String | NullT], S](
-      format: RawCsvFormat,
-      builder: Builder[S],
-      rowDecoder: CsvRowDecoder[DecIn, E, Dec],
-      rowEncoder: CsvRowEncoder[In, EncOut]
-  ): CsvFormatOf[CsvFlow, Either[E, Dec], In] =
-    noHeaderFormat[Either[E, Dec], In, EncOut](format, builder.settings, rowDecoder.asInstanceOf[CsvRowDecoder[IArray[String | NullT], E, Dec]], rowEncoder)
-  end noHeader
-
-  private[csv] inline def forcedHeader[E, Dec, In, DecIn, EncOut <: IArray[String | NullT], S](
-      format: RawCsvFormat,
-      builder: Builder[S],
-      rowDecoder: CsvRowDecoder[DecIn, E, Dec],
-      rowEncoder: CsvRowEncoder[In, EncOut]
-  ): CsvFormatOf[HeadedCsvFlow, Either[E, Dec], In] =
-    forcedHeaderFormat[Either[E, Dec], In, EncOut](
-      format,
-      builder.settings,
-      rowDecoder.asInstanceOf[CsvRowDecoder[IArray[String | NullT], E, Dec]],
-      rowEncoder,
-      macros.summonHeaderMode[S, Either[E, Dec], Header]
-    )
-  end forcedHeader
-
-  /** [[ApacheCSVFormat]] wrapper not to expose it to user code (even inlined)
-    */
   private[csv] final class RawCsvFormat(private[csv] val underlying: ApacheCSVFormat)
 
   @publicInBinary
