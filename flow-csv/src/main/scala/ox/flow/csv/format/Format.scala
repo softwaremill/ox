@@ -115,11 +115,11 @@ trait ParserFormat[+Shape[+_], +D]:
   def parseCsvLines(data: Flow[String]): Shape[D]
 end ParserFormat
 
-type HeadedParser[D] = ParserFormat[[d] =>> HeadedCsvFlow[d, d], D]
+type HeadedParserFormat[D] = ParserFormat[[d] =>> HeadedCsvFlow[d, d], D]
 
-type HeadlessParser[D] = ParserFormat[DataOnlyCsvFlow, D]
+type HeadlessParserFormat[D] = ParserFormat[DataOnlyCsvFlow, D]
 
-type UndecidedParser[D] = ParserFormat[[d] =>> UndecidedCsvFlow[d, d], D]
+type UndecidedParserFormat[D] = ParserFormat[UndecidedCsvFlow, D]
 
 
   /** Same as [[parseCsv]] but line separators are filled by format at end of each element of input flow
