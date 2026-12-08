@@ -10,10 +10,10 @@ But distinguishing them is buying not much and cost separate decoder per positio
    All of these allow also throwing ,eg user can inolement null handler [T] = throw Ex
    We also provide decoder which can handle commented into commented for convenience,commented is just generic case class ,however this is just convenience because user can map or contramap decoder. Decoder Responsibility ends at deriverarion at field level , things that alter whole row or use header or operate on decoder.Out type can be just done by user or Functions or combinatorics on decided data or decoders map or contramap.
 
-4. Formats encode Properties into data - -in param of decoder CsvDecoser[-In,+Out] (eg nonemptychunk[NullT | String], this guides user defined decoders what they need to handle for particular firmat representation, enables more capable decoders to handle more precise data and enables decoders variance.
+4. Formats encode Properties into data - -in param of decoder CsvRowDecoder[-In,+Out] (eg IArray[NullT | String], this guides user defined decoders what they need to handle for particular firmat representation, enables more capable decoders to handle more precise data and enables decoders variance.
    NullT is lib defined type which is imitation of explicit nulls , is matchable ,is not restricting bimber of Alternative like option : none or some (union leaves open path for things like Array[T | NullT | Missing] Union support subtyping and covariance naturally without restricting number of combinations and leaving place open for extension to bugger unions). Since this representaions will be only used by custom written decoders or low level apis it's ok to require from user to be a bit advanced and use proper pattern matching like unchecked on last scruntee.
 
-RowDecoder is typed simply [-In,+Out] ,but formats produce data that require specific In ,like non-emptychunk[NullT|String] that deriverarion will need to inolement. Out can be declared by user and inferred by fact that there is only one decoder with particular out in implicits scope (one prioritized) (path dependent typing).
+RowDecoder is typed simply [-In,+Out] ,but formats produce data that require specific In ,like IArray[NullT|String] that deriverarion will need to inolement. Out can be declared by user and inferred by fact that there is only one decoder with particular out in implicits scope (one prioritized) (path dependent typing).
 Default decoder - library provides default decoder for Products , it's impl is decomposing handling as customisable by type classes : null handler, missing handler  ,and plain data handler ,all are type classes defined per field name N, and field type F (Also row specific handling is prioritized ,like default argument on field of particular field in case class ,or possibly annotation), user can choose his field type to lose information or keep it (eg option will keep info about null,which in option naturally maps to None) TBd: should option also handle Missing by default ? Should default argument handle nullT by default ?
 
 5. Matching names
@@ -22,11 +22,11 @@ Default decoder - library provides default decoder for Products , it's impl is d
 6 predefined formats they define a shape of data that particular tools can produce, some tools can have nulls ,some not, some can allow comments,some by default emit a header as first record. These predefined formats emit format shape which is:
 Roughly of form flow[(header | Nothing | header or data,flow of data)]
 Where first elem of tuple is representation of first row ,some formats are emitting header ,predefined formats correapond to particular tools default export behavior, that's how we can know that first row is header or data in some cases ,in some cases it's undecided so we tag a type that it's ambiguous (user need to chose ),if we are sure took emit a only data ,it's first component of tuple is Nothing, or it's just Flow [data] - tbd.
+
 Such repr is unsafe,because it partially runs flow underneath through a channel, it's possible to do it ,however resulting Structure is not fully safe
 Inner flow is one shot,not pure description
 Running outer flow is not sound ,if we run outer flow and want to pass inner one around ,we will get error or silent trim of data
 This could be handled by requiring ox context ,but this would tie flow to this context and such flow could not be passed freely around as description of compilation, (we could also expose tuple directly under ox context , it then  could be wrapped by user back  into a flow to enable passig around ,but this is quite unsafe , some ways of wrapping work ,some of them silently trim data ,some throw channel closed exceptions, this is unsafe and amount of ways that user can do a mistake is too large, note: capture checking can eliminate all of these ,however to fully handle it properly we need also separation checking (inner flow is one time run only)), it's even hard to document what is wrong,and is counterintuitive.
-
 
 Opaques enable safety by wrapping partially unwound Stream and expose Operations that are safe. We guarantee safety by callback style methods that give access to inner flow and first row, while providing safety (well it's still unsafe if user try to capture inner flow from callback ,but scala users are well educated not to do it , and it's case in any flow API or effect API)
 
@@ -137,10 +137,18 @@ Trair Header[H] (marks H as header)
 Trair Data[D]
 Trair Undecided[D,H] extends Header[H],Data[D]
 
-
-
 Means bulld would take two Params [H,D]
 
 Actually I think we may need header decoder.
 Then we would have possibility to
 Format can be used to
+9. Own type for a record - RawRecord
+
+We do not hand decoders a bare IArray. A record is ours, in `codec/RawRecord.scala`, so the
+properties a dialect gives it are the type's own rather than conventions on an array we do not own:
+non-empty (a parse never yields a record of no cells), cell type (`String`, or `String | NullT`
+where the dialect defines a null string), and comments where a comment marker is defined.
+
+Owning it is what lets traits be mixed in and what keeps `IArray`'s own API from being the record's
+API. It also gives the comment axis somewhere to live: a comment is not a row of cells and the
+backend writes it with a different call, so it is a sibling case rather than a cell value.
