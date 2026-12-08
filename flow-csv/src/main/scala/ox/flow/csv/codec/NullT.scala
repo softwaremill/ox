@@ -6,20 +6,10 @@ package ox.flow.csv.codec
   * a cell type could then not say whether a null may appear in it. `NullT` is disjoint from `String`, so `String | NullT` is
   * strictly wider and the distinction survives.
   *
-  * Bounded below by `Null`, so a `null` is one without a conversion, while the opacity keeps `NullT` from being known to be
-  * `Null` outside this module - which is what stops the union collapsing again.
+  * A case object rather than an opaque type over `Null`: a reader of a cell has to tell the two apart at runtime, and an opaque
+  * type is erased to what it wraps, so the test would answer for the wrong one. The backend yields `null` for such a cell and
+  * the parse replaces it with this, which is a pass over each record - what it buys is that every later reading of a cell is an
+  * ordinary match rather than a null check behind an extension method.
   */
-opaque type NullT >: Null = Null
-
-object NullT:
-  /** The one value, for a cell a format writes as its null string. */
-  val nullCell: NullT = null
-
-  extension (cell: NullT) def isNull: Boolean = true
-
-  /** Narrows a cell that is not the null one, for the module's own reading of a row. */
-  extension (cell: String | NullT)
-    private[csv] def isNullCell: Boolean = cell == null
-    private[csv] def asString: String = cell match
-      case s: String => s
-      case _         => throw IllegalStateException("asString on a null cell")
+case object NullT
+type NullT = NullT.type
