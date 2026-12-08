@@ -10,17 +10,33 @@ import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeExcep
   * is accepted where it is not needed, and one written for less is refused - which is what the settings used to declare, now
   * checked rather than asserted.
   *
-  * `T` is the record a row decodes to, and `E` what it answers with where a row does not fit. The failure is carried rather
-  * than thrown, so a reader can tell one from a record without decoding it twice or being handed an exception - which is what
-  * lets a format ask whether the first record is data, a question only the answer's shape can settle.
-  *
-  * `E` is the decoder's own: this library's derivation answers with a [[RowDecodeException]], and a decoder of one's own says
-  * what it likes. A format reads neither, so it carries whichever arrived - see the predefined formats, which name `Dec` and
-  * take `E` from the decoder they find.
+  * `Out` is what a row decodes to. A decoder that carries its failures rather than throwing them says so in `Out` itself -
+  * `Either[RowDecodeException, T]` is one such, and nothing here requires it: a decoder free to throw answers with `T`. The
+  * failure is not an axis of the trait, because a format reads neither it nor the success, only passes on what arrived.
   */
-trait CsvRowDecoder[-In, +E, +T]:
-  /** Decodes one record, carrying a row that does not fit rather than throwing it. */
-  def decodeRow(row: In): Either[E, T]
+trait CsvRowDecoder[-In, +Out]:
+  self =>
+  /** Decodes one record. */
+  def decodeRow(row: In): Out
+
+  /** The same decoder, reading a record of a different shape that `f` turns into the one this reads.
+    *
+    * Contravariance made usable: it adapts what arrives, and nothing else. `f` runs before [[decodeRow]] and sees only its
+    * own argument - not what this decoder holds, nor what it does with a record - so a decoder handed a header beside its
+    * record is one whose `f` read the header, not one that learned to.
+    *
+    * Matching a file's columns to a target's fields is therefore past what this reaches, from both sides: `f` cannot ask
+    * what the fields are called, and a derived decoder could not answer, having read the names at derivation and kept only
+    * what they positioned. A decoder that matches by name is one built against a header rather than adapted into it.
+    */
+  def contramap[In2](f: In2 => In): CsvRowDecoder[In2, Out] = row => self.decodeRow(f(row))
+
+/** A decoder that is handed the file's header beside each record.
+  *
+  * Not a type of its own: `In` is the decoder's own parameter, so asking for the names is asking for a different `In`, and a
+  * decoder that reads records alone is neither widened nor made to ignore something it was not written for.
+  */
+type HeaderAwareDecoder[H, D, +Out] = CsvRowDecoder[WithHeaderContext[H, D], Out]
 
 object CsvRowDecoder:
   /** The decoder this library derives from a product's shape.
