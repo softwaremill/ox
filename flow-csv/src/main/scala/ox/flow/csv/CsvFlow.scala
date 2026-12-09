@@ -4,8 +4,7 @@ import ox.{Ox, unsupervised}
 import ox.flow.{Flow, FlowEmit, FlowStage}
 
 import scala.annotation.targetName
-import UndecidedCsvFlow.asDataOnly
-import UndecidedCsvFlow.asHeaded
+
 
 /** CSV flow shape that assumes header as first record
  *  can be [[Flow.empty]] or contain one [[H]] followed by arbitrary number of [[D]]
@@ -14,16 +13,11 @@ opaque type HeadedCsvFlow[+H, +D] = HeadedCsvFlow.Impl[H, D]
 
 /** CSV flow shape that assumes no header, can be empty or contain arbitrary number of [[D]]*/
 type DataOnlyCsvFlow[+D] = Flow[D]
-/** CSV flow shape that neither assumes header as first record nor data only, decision can be made by calling [[asData]] or [[asHeaded]]*/
-opaque type UndecidedCsvFlow[+T] <: HeadedCsvFlow[T, T] | DataOnlyCsvFlow[T] =
-  HeadedCsvFlow[T, T] | DataOnlyCsvFlow[T]
-
 object HeadedCsvFlow:
   def apply[H, D](header: H, data: Flow[D]): HeadedCsvFlow[H, D] =
     Impl(Flow.fromValues((header, data)))
 
   private[csv] def wrap[H, D](f: Impl[H, D]): HeadedCsvFlow[H, D] = f
-
 
   extension [H, D](f: HeadedCsvFlow[H, D])
 
@@ -49,34 +43,33 @@ object HeadedCsvFlow:
     )
 end HeadedCsvFlow
 
-object UndecidedCsvFlow:
+/** States that this flow's first element is the column names, so that what follows is read as records of a file that had a
+  * header.
+  *
+  * An assertion, not an observation - nothing about a flow says whether its first element is a header - which is what `force`
+  * names. Where the flow came from a parse, say it on the format instead: [[ox.flow.csv.format.ParserFormat.forceHeaded]]
+  * splits the record off inside the parse, needs no channel, and states it once rather than at every use.
+  *
+  * The split costs a fork and a channel: a flow is a description, so taking its first element apart means running it. Safe
+  * nonetheless - the channel is opened and consumed here, and the result is a [[HeadedCsvFlow]], whose operations keep the
+  * records inside the element carrying them.
+  *
+  * An empty flow has no first element and so no header: the result is empty, which is not the same as a header with no
+  * records after it.
+  */
+extension [D](f: Flow[D])
+  def forceHeadedShape: HeadedCsvFlow[D, D] =
+    HeadedCsvFlow.wrap(
+      HeadedCsvFlow.Impl(
+        Flow.usingEmit: emit =>
+          unsupervised:
+            val ch = f.runToChannel()
+            ch.receiveOrClosed() match
+              case _: ox.channels.ChannelClosed => ()
+              case first: D @unchecked          => emit((first, Flow.fromSource(ch)))
+      )
+    )
 
-  private[csv] def fromData[T](data: Flow[T]): UndecidedCsvFlow[T] = data
-
-  private[csv] def fromHeaded[T](header: T, data: Flow[T]): UndecidedCsvFlow[T] = HeadedCsvFlow(header, data)
-
-  extension [T](f: UndecidedCsvFlow[T])
-    /** Interprets this [[UndecidedCsvFlow]] as [[DataOnlyCsvFlow]] */
-    def asDataOnly: DataOnlyCsvFlow[T] = f match
-      case h: HeadedCsvFlow.Impl[T @unchecked, T @unchecked] =>
-        h.underlying.flatMap((header, rows) => rows.prepend(Flow.fromValues(header)))
-      case d: Flow[T @unchecked] => d
-      
-    /** Interprets this [[UndecidedCsvFlow]] as [[HeadedCsvFlow]], by supplying [[onFirst]] that is applied on first record*/
-    def asHeaded[H](onFirst: T => H): HeadedCsvFlow[H, T] = f match
-      // already split: the record is the one the parse set aside, and `onFirst` says what to read it as
-      case h: HeadedCsvFlow.Impl[T @unchecked, T @unchecked] =>
-        HeadedCsvFlow.wrap(HeadedCsvFlow.Impl(h.underlying.map((first, rows) => (onFirst(first), rows))))
-      case d: Flow[T @unchecked] =>
-        HeadedCsvFlow.wrap(
-          HeadedCsvFlow.Impl(
-            Flow.usingEmit: emit =>
-              unsupervised:
-                val ch = d.runToChannel()
-                ch.receiveOrClosed() match
-                  // no first record, so no header and no pair: an empty source stays empty
-                  case _: ox.channels.ChannelClosed => ()
-                  case first: T @unchecked          => emit((onFirst(first), Flow.fromSource(ch)))
-          )
-        )
-end UndecidedCsvFlow
+extension [D](f: HeadedCsvFlow[D, D])
+  /** The names and the records as one flow, in the file's own order, the two no longer told apart. */
+  def forceHeadlessShape: DataOnlyCsvFlow[D] = f.toFlow

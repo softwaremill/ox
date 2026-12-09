@@ -9,53 +9,53 @@ import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeExcep
  * @see [[MissingDataFallback]]
  * @see [[NullFallback]]
   */
-trait CsvDecoder[+T]:
+trait Decoder[+T]:
   def decode(from: String): T
 
-object CsvDecoder:
+object Decoder:
 
-  given CsvDecoder[String] with
+  given Decoder[String] with
     def decode(from: String): String = from
 
-  given [T] => CsvDecoder[T] => CsvDecoder[Option[T]]:
-    def decode(from: String): Option[T] = Option(summon[CsvDecoder[T]].decode(from))
+  given [T] =>Decoder[T] => Decoder[Option[T]]:
+    def decode(from: String): Option[T] = Option(summon[Decoder[T]].decode(from))
 
   //for compatibility under explicit nulls
-  given [T] => CsvDecoder[T] => CsvDecoder[T | Null]:
-    def decode(from: String): T | Null = summon[CsvDecoder[T]].decode(from)
+  given [T] =>Decoder[T] => Decoder[T | Null]:
+    def decode(from: String): T | Null = summon[Decoder[T]].decode(from)
 
-  given CsvDecoder[Int] with
+  given Decoder[Int] with
     def decode(from: String): Int = from.toInt
 
-  given CsvDecoder[Long] with
+  given Decoder[Long] with
     def decode(from: String): Long = from.toLong
 
-  given CsvDecoder[Double] with
+  given Decoder[Double] with
     def decode(from: String): Double = from.toDouble
 
-  given CsvDecoder[Float] with
+  given Decoder[Float] with
     def decode(from: String): Float = from.toFloat
 
-  given CsvDecoder[Short] with
+  given Decoder[Short] with
     def decode(from: String): Short = from.toShort
 
-  given CsvDecoder[Byte] with
+  given Decoder[Byte] with
     def decode(from: String): Byte = from.toByte
 
-  given CsvDecoder[Boolean] with
+  given Decoder[Boolean] with
     def decode(from: String): Boolean = from.toBoolean
 
-  given CsvDecoder[Char] with
+  given Decoder[Char] with
     def decode(from: String): Char =
       if from.length == 1 then from.charAt(0)
       else throw IllegalArgumentException(s"Expected single character, got: '$from'")
 
-  given CsvDecoder[BigDecimal] with
+  given Decoder[BigDecimal] with
     def decode(from: String): BigDecimal = BigDecimal(from)
 
-  given CsvDecoder[BigInt] with
+  given Decoder[BigInt] with
     def decode(from: String): BigInt = BigInt(from)
 
-  given CsvDecoder[java.util.UUID] with
+  given Decoder[java.util.UUID] with
     def decode(from: String): java.util.UUID = java.util.UUID.fromString(from)
-end CsvDecoder
+end Decoder
