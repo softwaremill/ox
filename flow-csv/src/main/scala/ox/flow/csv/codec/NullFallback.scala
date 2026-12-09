@@ -7,7 +7,7 @@ package ox.flow.csv.codec
   * @see
   *   [[MissingDataFallback]]
   * @see
-  *   [[CsvDecoder]]
+  *   [[Decoder]]
   */
 @scala.annotation.implicitNotFound(
   """No NullFallback instance for ${T}. When a format defines a null string, each field type must handle null values. Options:

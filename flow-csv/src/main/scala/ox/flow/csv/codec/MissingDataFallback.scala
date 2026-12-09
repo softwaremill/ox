@@ -9,7 +9,7 @@ package ox.flow.csv.codec
   * @see
   *   [[NullFallback]]
   * @see
-  *   [[CsvDecoder]]
+  *   [[Decoder]]
   */
 @scala.annotation.implicitNotFound(
   """No MissingDataFallback instance for ${T}. Ragged rows require each field type to handle missing columns. Options:
