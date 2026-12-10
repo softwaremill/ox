@@ -21,7 +21,7 @@ class HeaderMatchingTest extends AnyFlatSpec with Matchers:
     supervised:
       Flow
         .fromValues(text)
-        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Decoded[Person]])
+        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Person])
         .runToList()
 
   "a header-aware reading" should "read each record by the names the file carries" in:
@@ -45,7 +45,7 @@ class HeaderMatchingTest extends AnyFlatSpec with Matchers:
     val out = supervised:
       Flow
         .fromValues("name\r\nann\r\n")
-        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Decoded[Person]])
+        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Person])
         .runToList()
     out.head.isLeft shouldBe true
 
@@ -53,7 +53,7 @@ class HeaderMatchingTest extends AnyFlatSpec with Matchers:
     val (header, rows) = supervised:
       Flow
         .fromValues("name,age\r\nann,31\r\n")
-        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Decoded[Person]].keepInputHeader)
+        .decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Person].keepInputHeader)
         .unsafeValue
         .map((h, rs) => (h, rs.runToList()))
         .runToList()
