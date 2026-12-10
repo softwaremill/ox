@@ -21,6 +21,6 @@ object Header:
     * @see
     *   [[ProductOf.MirroredElemLabels]]
     */
-  inline def derived[T: ProductOf]: Header = Header(fieldLabels[T])
+  inline def derived[T: ProductOf]: Header = Header(fieldLabels[T].toIndexedSeq)
 
 final case class CommentedHeader(override val comments: Seq[Comment], names: Seq[String]) extends HeaderLike
