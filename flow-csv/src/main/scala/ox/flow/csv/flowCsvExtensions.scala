@@ -34,13 +34,3 @@ extension (csv: Flow[String])
   */
 extension [In,P](data: DataOnlyCsvFlow[In]) def encodeCsv(format: HeadlessPrinter[P])(using enc: RowEncoder[In,P]): Flow[String] = format.writeCsv(data.map(enc.encodeRow))
 extension [In,P](data: HeadedCsvFlow[P,In]) def encodeCsv(format: HeadedPrinter[P])(using enc: RowEncoder[In,P]): Flow[String] = format.writeCsv(data.transform((h,f)=>(h,f.map(enc.encodeRow))))
-
-/** Writing records that are already the cells a printer takes.
-  *
-  * {{{
-  * cells.printCsvRaw(Format.Rfc4180)
-  * }}}
-  */
-extension [D](rows: DataOnlyCsvFlow[D])
-  def printCsvRaw(printer: HeadlessPrinter[D]): Flow[String] = printer.writeCsv(rows)
-
