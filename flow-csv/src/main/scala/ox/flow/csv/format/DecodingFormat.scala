@@ -1,7 +1,8 @@
 package ox.flow.csv.format
 
 import ox.flow.Flow
-import ox.flow.csv.{HeadedCsvFlow, DataOnlyCsvFlow}
+import ox.flow.csv.CsvException.ParserException.DecodingException.RowDecodeException
+import ox.flow.csv.{DataOnlyCsvFlow, HeadedCsvFlow}
 import ox.flow.csv.codec.{BuildHeaderBoundDecoder, RowDecoder}
 
 /** A reading of a CSV file: a dialect, and what to do with the records it yields.

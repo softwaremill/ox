@@ -1,8 +1,8 @@
 package ox.flow.csv.codec.internal
 
 import ox.flow.csv.CsvException.PrinterException
-import ox.flow.csv.codec.CsvRowEncoder
-import ox.flow.csv.codec.{CsvEncoder, NullT}
+import ox.flow.csv.codec.{Labelled, RawRow, RowEncoder}
+import ox.flow.csv.codec.{Encoder, NullT}
 import ox.flow.csv.format.internal.macros
 
 import scala.annotation.publicInBinary
@@ -23,12 +23,14 @@ private[csv] object DerivedRowEncoder:
     *   from an encoder contradicting its own signature, or from a `null` smuggled into a field whose type forbids it. Either is a
     *   programming mistake, and writing the cell would produce a file this format cannot read back.
     */
-  private[csv] final class Impl[In, Cell, Out <: IArray[Cell]](
+  private[csv] final class Impl[In, Cell, Out <: RawRow[Cell]](
       encoders: IArray[FieldEncoder[Cell]],
       size: Int,
-      cellAdmitsNull: Boolean
+      cellAdmitsNull: Boolean,
+      val fieldNames: IArray[String]
   )(using ct: scala.reflect.ClassTag[Cell])
-      extends CsvRowEncoder[In, Out]:
+      extends RowEncoder[In, Out]
+      with Labelled[In]:
     def encodeRow(value: In): Out =
       val product = value.asInstanceOf[Product]
       val result = ct.newArray(size)
@@ -41,7 +43,8 @@ private[csv] object DerivedRowEncoder:
           )
         result(i) = cell
         i += 1
-      IArray.unsafeFromArray(result).asInstanceOf[Out]
+      // a product has at least one field, so the record built from it is never empty
+      RawRow.NonEmpty.unsafe(IArray.unsafeFromArray(result)).asInstanceOf[Out]
     end encodeRow
   end Impl
 
@@ -58,17 +61,19 @@ private[csv] object DerivedRowEncoder:
 
   /** Builds a row encoder for `In`, each field's encoder summoned at the cell the dialect writes.
     *
-    * `Cell` is the whole of the configuration: a field whose value may be absent has a [[ox.flow.csv.codec.CsvEncoder]] only at
+    * `Cell` is the whole of the configuration: a field whose value may be absent has a [[ox.flow.csv.codec.Encoder]] only at
     * `String | NullT`, so a format with no null string refuses one while it is being summoned rather than when a row reaches it.
     * The format's `nullString` setting still says what such a cell is printed as; it no longer also decides what may be summoned.
     */
-  inline def apply[In, Cell, Out <: IArray[Cell]](inline cellAdmitsNull: Boolean)(using
+  inline def apply[In, Cell, Out <: RawRow[Cell]](inline cellAdmitsNull: Boolean)(using
       mir: ProductOf[In],
       ct: scala.reflect.ClassTag[Cell]
-  ): CsvRowEncoder[In, Out] =
+  ): RowEncoder[In, Out] & Labelled[In] =
     type Fields = mir.MirroredElemTypes
     val encoders = summonEncoders[Fields, Cell]
-    new Impl[In, Cell, Out](encoders, encoders.length, cellAdmitsNull)
+    // the field names come from the same mirror the encoders did, so a header written from them and a record written by
+    // them are the same fields in the same order - there is nothing to check between the two
+    new Impl[In, Cell, Out](encoders, encoders.length, cellAdmitsNull, IArray.from(macros.fieldLabels[In]))
   end apply
 
   /** Per field the encoder for the cell this dialect writes.
@@ -85,10 +90,10 @@ private[csv] object DerivedRowEncoder:
           v => e.encode(v.asInstanceOf[h])
         IArray.concat[FieldEncoder[Cell]](IArray[FieldEncoder[Cell]](head), summonEncoders[t, Cell])
 
-  /** The [[CsvEncoder]] for one field.
+  /** The [[Encoder]] for one field.
     *
     * Delegates to [[macros.summonEncoderOrExplain]] so that a failure for an `Option` field keeps the compiler's own message and gains a
     * note under it, rather than being replaced by one.
     */
-  private inline def encoderFor[H, Cell]: CsvEncoder[H, Cell] = macros.summonEncoderOrExplain[H, Cell]
+  private inline def encoderFor[H, Cell]: Encoder[H, Cell] = macros.summonEncoderOrExplain[H, Cell]
 end DerivedRowEncoder

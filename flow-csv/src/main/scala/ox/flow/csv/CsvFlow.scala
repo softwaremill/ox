@@ -1,5 +1,6 @@
 package ox.flow.csv
 
+import ox.flow.csv.codec.RawRow
 import ox.{Ox, unsupervised}
 import ox.flow.{Flow, FlowEmit, FlowStage}
 
@@ -21,18 +22,10 @@ object HeadedCsvFlow:
 
   extension [H, D](f: HeadedCsvFlow[H, D])
 
-    /** The names and the records that follow them, replaced by what `g` answers with.
-      *
-      * Stays inside the flow, so nothing is run and the inner flow is never taken out of the element carrying it: `g` is
-      * handed the pair where it is valid and what it returns goes back in the same place. Mapping each half is the common
-      * case and is `g` ignoring the other, but the pair is what is passed, so the names can decide what becomes of the
-      * records - naming them, reordering by them, dropping rows against them - which no pair of independent functions can.
-      */
     def transform[H2, D2](g: (H, Flow[D]) => (H2, Flow[D2])): HeadedCsvFlow[H2, D2] =
       Impl(f.underlying.map((header, rows) => g(header, rows)))
 
-    /** The names first, then the records - the file's own order, at the cost of the two no longer being told apart. */
-    @targetName("toFlowHeaded")
+    def dropHeader: DataOnlyCsvFlow[D] = f.underlying.flatMap(_._2)
     def toFlow: Flow[H | D] = f.underlying.flatMap((h, rows) => rows.prepend(Flow.fromValues(h)))
     private[csv] def unsafeValue: Flow[(H, Flow[D])] = f.underlying
 
@@ -43,21 +36,8 @@ object HeadedCsvFlow:
     )
 end HeadedCsvFlow
 
-/** States that this flow's first element is the column names, so that what follows is read as records of a file that had a
-  * header.
-  *
-  * An assertion, not an observation - nothing about a flow says whether its first element is a header - which is what `force`
-  * names. Where the flow came from a parse, say it on the format instead: [[ox.flow.csv.format.ParserFormat.forceHeaded]]
-  * splits the record off inside the parse, needs no channel, and states it once rather than at every use.
-  *
-  * The split costs a fork and a channel: a flow is a description, so taking its first element apart means running it. Safe
-  * nonetheless - the channel is opened and consumed here, and the result is a [[HeadedCsvFlow]], whose operations keep the
-  * records inside the element carrying them.
-  *
-  * An empty flow has no first element and so no header: the result is empty, which is not the same as a header with no
-  * records after it.
-  */
-extension [D](f: Flow[D])
+extension [D](f: DataOnlyCsvFlow[D])
+  def prependHeader[H](header: H): HeadedCsvFlow[H, D] = HeadedCsvFlow.apply(header, f)
   def forceHeadedShape: HeadedCsvFlow[D, D] =
     HeadedCsvFlow.wrap(
       HeadedCsvFlow.Impl(
@@ -71,5 +51,4 @@ extension [D](f: Flow[D])
     )
 
 extension [D](f: HeadedCsvFlow[D, D])
-  /** The names and the records as one flow, in the file's own order, the two no longer told apart. */
   def forceHeadlessShape: DataOnlyCsvFlow[D] = f.toFlow
