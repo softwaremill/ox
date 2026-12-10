@@ -33,3 +33,5 @@ metals.sbt
 # Local Sphinx build artifacts
 generated-doc/out/.venv/
 generated-doc/out/_build/
+
+.DS_Store
