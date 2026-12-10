@@ -2,6 +2,7 @@ package ox.flow.csv.codec
 
 import ox.flow.csv.Comment
 
+import scala.annotation.publicInBinary
 import scala.reflect.ClassTag
 
 /** One record, as the backend handed it over and before anything is decoded.
@@ -92,7 +93,8 @@ object RawRow:
       * The parse boundary: the backend never yields a record of no cells, so the check this skips is one that could not
       * fail. Not for general use - [[of]] is the constructor whose signature carries the invariant.
       */
-    private[csv] def unsafe[Cell](cells: IArray[Cell]): NonEmpty[Cell] = new NonEmpty(cells)
+    @publicInBinary 
+    private [csv] def unsafe[Cell](cells: IArray[Cell]): NonEmpty[Cell] = new NonEmpty(cells)
   end NonEmpty
 
   /** A record of no cells.
