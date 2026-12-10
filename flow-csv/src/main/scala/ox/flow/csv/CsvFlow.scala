@@ -1,10 +1,11 @@
 package ox.flow.csv
 
 import ox.flow.csv.codec.RawRow
-import ox.{Ox, unsupervised}
+import ox.flow.csv.format.internal.macros.fieldLabels
+import ox.{ unsupervised}
 import ox.flow.{Flow, FlowEmit, FlowStage}
 
-import scala.annotation.targetName
+import scala.deriving.Mirror.ProductOf
 
 
 /** CSV flow shape that assumes header as first record
@@ -37,6 +38,7 @@ object HeadedCsvFlow:
 end HeadedCsvFlow
 
 extension [D](f: DataOnlyCsvFlow[D])
+  inline def prependTypeHeader(using ProductOf[D]): HeadedCsvFlow[RawRow[String], D] = HeadedCsvFlow.apply(RawRow.NonEmpty.unsafe(IArray.from(fieldLabels[D])), f)
   def prependHeader[H](header: H): HeadedCsvFlow[H, D] = HeadedCsvFlow.apply(header, f)
   def forceHeadedShape: HeadedCsvFlow[D, D] =
     HeadedCsvFlow.wrap(
