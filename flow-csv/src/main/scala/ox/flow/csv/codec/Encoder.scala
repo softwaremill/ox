@@ -6,7 +6,7 @@ package ox.flow.csv.codec
   * `String | NullT` for one that defines it. A field whose value may be absent - an `Option`, or a `T | NullT` - has an encoder
   * only at the second, so asking for one at `String` is refused where the format could not read the cell back.
   */
-trait Encoder[-T, Cell]:
+trait Encoder[-T, +Cell]:
   def encode(value: T): Cell
 
 /** An encoder for a dialect that defines a null string, and so may write an absent cell. */
@@ -60,7 +60,7 @@ object Encoder:
     * `T <: T | NullT` and the trait is contravariant - which is why there is no third given widening a plain encoder.
     */
   given orNull: [T] => (e: PureEncoder[T]) => WithNullEncoder[T | NullT] =
-    value => if value == null then NullT else e.encode(value.asInstanceOf[T])
+    value => if value == null then NullT else if value == NullT then NullT else e.encode(value.asInstanceOf[T])
 
   given opt: [T] => (e: PureEncoder[T]) => WithNullEncoder[Option[T]] =
     value => value.fold(NullT)(e.encode)
