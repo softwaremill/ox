@@ -96,6 +96,22 @@ class BackoffRetryTest extends AnyFlatSpec with Matchers with EitherValues with 
     elapsedTime.toMillis should be < initialDelay.toMillis + maxRetries * maxDelay.toMillis
     counter shouldBe 4
 
+  it should "use jitter on intervals of a millisecond" in:
+    // given
+    val schedule = Schedule.exponentialBackoff(1.millis).maxRetries(2).jitter()
+    var counter = 0
+    def f =
+      counter += 1
+      if true then throw new RuntimeException("boom")
+
+    // when
+    val result = the[RuntimeException] thrownBy retry(schedule)(f)
+
+    // then
+    result should have message "boom"
+    counter shouldBe 3
+    retry(schedule)(42) shouldBe 42
+
   it should "retry an Either" in:
     // given
     val maxRetries = 3
