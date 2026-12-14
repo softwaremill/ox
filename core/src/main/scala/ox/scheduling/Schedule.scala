@@ -29,13 +29,14 @@ case class Schedule(intervals: () => LazyList[FiniteDuration], initialDelay: Opt
     */
   def maxRetries(retries: Int): Schedule = maxAttempts(retries + 1)
 
-  /** Caps the total delay (cumulative time between attempts) to the given maximum. The resulting schedule might still be infinite, if the
-    * intervals are originally 0.
+  /** Caps the total delay (cumulative time between attempts) to the given maximum: an interval is included only if the total delay,
+    * including it, stays within `upTo`. The resulting schedule might still be infinite, if the intervals are originally 0.
     */
   def maxCumulativeDelay(upTo: FiniteDuration): Schedule = copy(intervals = () =>
     val d = intervals()
     d
       .scanLeft(0.seconds)((cumulative, next) => cumulative + next)
+      .drop(1)
       .zip(d)
       .takeWhile(_._1 <= upTo)
       .map(_._2))

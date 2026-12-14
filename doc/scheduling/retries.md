@@ -56,7 +56,7 @@ The schedules can be then customized using methods which include the following:
 - `.maxAttempts(maxAttempts: Int)` - specifies the total number of invocations
 - `.maxInterval(maxInterval: FiniteDuration)` 
 - `.jitter(jitter: Jitter)` 
-- `.maxRetriesByCumulativeDelay(upTo: FiniteDuration)`
+- `.maxCumulativeDelay(upTo: FiniteDuration)` - caps the total delay between attempts; the time taken by the attempts themselves is not counted
 - `.withInitialDelay(interval: FiniteDuration)`
 - `.withNoInitialDelay()`
 - `.andThen(other: Schedule)`
