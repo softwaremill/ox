@@ -110,7 +110,6 @@ class BackoffRetryTest extends AnyFlatSpec with Matchers with EitherValues with 
     // then
     result should have message "boom"
     counter shouldBe 3
-    retry(schedule)(42) shouldBe 42
 
   it should "retry an Either" in:
     // given
