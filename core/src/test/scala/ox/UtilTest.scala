@@ -8,6 +8,7 @@ import ox.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import scala.concurrent.duration.*
 
 class UtilTest extends AnyFlatSpec with Matchers:
   "discard" should "do nothing" in {
@@ -141,4 +142,9 @@ class UtilTest extends AnyFlatSpec with Matchers:
     while thread.isInterrupted && System.nanoTime() < deadline do Thread.onSpinWait()
     thread.isInterrupted shouldBe false
     ()
+
+  "sleep" should "wait for durations shorter than a millisecond" in {
+    val (elapsed, _) = timed((1 to 10).foreach(_ => sleep(500.micros)))
+    elapsed should be >= 5.millis
+  }
 end UtilTest

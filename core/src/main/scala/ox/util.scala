@@ -127,7 +127,10 @@ inline def uninterruptible[T](inline f: T): T =
   }
 
 /** Sleep (block the current thread/fork) for the provided amount of time. */
-inline def sleep(inline howLong: Duration): Unit = Thread.sleep(howLong.toMillis)
+inline def sleep(inline howLong: Duration): Unit =
+  val nanos = howLong.toNanos
+  // max(0): a negative duration shorter than a millisecond doesn't sleep, without throwing
+  Thread.sleep(nanos / 1_000_000, (nanos % 1_000_000).toInt.max(0))
 
 /** Provide duration and result for operation. */
 inline def timed[T](operation: => T): (FiniteDuration, T) =
