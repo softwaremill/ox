@@ -89,7 +89,7 @@ class ActorTest extends AnyFlatSpec with Matchers:
       Actor.create(logic)
       // when the scope ends, the actor's fork is interrupted
 
-    an[ChannelClosedException] should be thrownBy actor.ask(_.f(5))
+    an[ChannelClosedException.Error] should be thrownBy actor.ask(_.f(5))
   }
 
   it should "process the invocations in the mailbox before close returns" in supervised {
@@ -114,13 +114,61 @@ class ActorTest extends AnyFlatSpec with Matchers:
     an[ChannelClosedException.Done] should be thrownBy ref.ask(identity)
   }
 
-  it should "run the close callback before close returns, without ending the scope" in {
-    val isClosed = new AtomicBoolean(false)
-    val result = supervised:
-      val ref = Actor.create(1, Some(_ => isClosed.set(true)))
-      ref.close()
-      isClosed.get()
+  it should "allow calling close many times" in supervised {
+    val ref = Actor.create(1)
+    ref.close()
+    ref.close()
 
-    result shouldBe true
+    an[ChannelClosedException.Done] should be thrownBy ref.ask(identity)
   }
+
+  it should "run the close callback before close returns" in supervised {
+    val isClosed = new AtomicBoolean(false)
+    val ref = Actor.create(1, Some(_ => isClosed.set(true)))
+    ref.close()
+
+    isClosed.get() shouldBe true
+  }
+
+  it should "not end the scope when the actor is closed" in {
+    val result = supervised:
+      Actor.create(1).close()
+      // giving a failing actor's fork time to end the scope
+      sleep(100.millis)
+      "done"
+
+    result shouldBe "done"
+  }
+
+  it should "return from close when the actor's scope has ended" in {
+    val actor = supervised(Actor.create(1))
+
+    timeout(1.second)(actor.close())
+  }
+
+  it should "rethrow from close an exception thrown by a tell while closing" in supervised {
+    val ref = actorInAnotherScope(1)
+    ref.tell(_ => sleep(100.millis)) // so that the next tell is still in the mailbox when closing
+    ref.tell(_ => throw new RuntimeException("boom"))
+
+    the[RuntimeException] thrownBy timeout(1.second)(ref.close()) should have message "boom"
+  }
+
+  it should "rethrow from close an exception thrown by the close callback" in supervised {
+    val ref = actorInAnotherScope(1, Some(_ => throw new RuntimeException("boom")))
+
+    the[RuntimeException] thrownBy timeout(1.second)(ref.close()) should have message "boom"
+  }
+
+  /** Creates the actor in a scope which fails on its own, without ending the caller's scope. */
+  private def actorInAnotherScope[T](logic: T, close: Option[T => Unit] = None)(using Ox): ActorRef[T] =
+    val refs = Channel.rendezvous[ActorRef[T]]
+    forkDiscard:
+      try
+        supervised:
+          refs.send(Actor.create(logic, close))
+          never
+      catch case _: RuntimeException => ()
+    refs.receive()
+  end actorInAnotherScope
 end ActorTest

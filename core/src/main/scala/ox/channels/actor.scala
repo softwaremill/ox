@@ -2,7 +2,7 @@ package ox.channels
 
 import ox.*
 
-import java.util.concurrent.{CompletableFuture, CountDownLatch}
+import java.util.concurrent.CompletableFuture
 import scala.util.control.NonFatal
 
 object Actor:
@@ -23,23 +23,27 @@ object Actor:
     */
   def create[T](logic: T, close: Option[T => Unit] = None)(using ox: Ox, sc: BufferCapacity): ActorRef[T] =
     val c = BufferCapacity.newChannel[T => Unit]
-    val terminated = CountDownLatch(1)
+    val terminated = new CompletableFuture[Unit]()
     forkDiscard {
       try
-        repeatWhile {
-          c.receiveOrClosed() match
-            case ChannelClosed.Done => false
-            // only the actor itself errors the channel, and it then stops receiving
-            case e: ChannelClosed.Error    => throw e.toThrowable
-            case m: (T => Unit) @unchecked => m(logic); true
-        }
+        try
+          repeatWhile {
+            c.receiveOrDone() match
+              case ChannelClosed.Done        => false
+              case m: (T => Unit) @unchecked => m(logic); true
+          }
+        catch
+          case t: Throwable =>
+            c.errorOrClosed(t).discard
+            throw t
+        finally close.foreach(c => uninterruptible(c(logic)))
+        end try
+        terminated.complete(()).discard
       catch
         case t: Throwable =>
-          c.errorOrClosed(t).discard
+          // the scope's body might complete before this exception reaches the scope, which then ignores it; hence `close()` rethrows it
+          terminated.completeExceptionally(t).discard
           throw t
-      finally
-        close.foreach(c => uninterruptible(c(logic)))
-        terminated.countDown()
     }
     ActorRef(c, terminated)
   end create
@@ -60,9 +64,9 @@ object Actor:
   def stateful[S](initial: S)(using Ox, BufferCapacity): StatefulActorRef[S] = StatefulActorRef(create(StateHolder(initial)))
 end Actor
 
-class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CountDownLatch):
+class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CompletableFuture[Unit]):
   // kept for binary compatibility; such a reference isn't backed by an actor's fork, so there's no termination to wait for
-  def this(c: Sink[T => Unit]) = this(c, CountDownLatch(0))
+  def this(c: Sink[T => Unit]) = this(c, CompletableFuture.completedFuture(()))
 
   /** Send an invocation to the actor and await for the result.
     *
@@ -73,8 +77,8 @@ class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CountDownLa
     * Fatal exceptions will be propagated to the actor's enclosing scope, and the actor will close.
     *
     * @throws ChannelClosedException
-    *   If the actor is closed: [[ChannelClosedException.Done]] after [[close]], [[ChannelClosedException.Error]] if the actor's scope
-    *   ended, or the actor failed.
+    *   If the actor is closed: [[ChannelClosedException.Done]] once [[close]] was called (even if the actor failed afterwards),
+    *   [[ChannelClosedException.Error]] if the actor's scope ended, or the actor failed, before that.
     */
   def ask[U](f: T => U): U =
     val cf = new CompletableFuture[U]()
@@ -106,13 +110,17 @@ class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CountDownLa
     * processed, then the actor's close callback is run, and the actor's fork completes, without affecting the enclosing scope. Blocks until
     * this is done.
     *
-    * Can be called many times, and from any thread except the actor's own (from within the actor's logic, this deadlocks). If the actor has
-    * already closed (e.g. its scope ended), returns immediately. If an invocation processed while closing throws, the exception is
-    * propagated as usual: to the caller for an [[ask]], to the enclosing scope for a [[tell]].
+    * Can be called many times, and from any thread except the actor's own (from within the actor's logic, this deadlocks). If the actor is
+    * already closed (e.g. its scope ended, or `close` was called before), waits until it terminates, without throwing.
+    *
+    * Non-fatal exceptions thrown by [[ask]] invocations processed while closing are propagated to their callers only. If the actor fails
+    * while closing (a [[tell]] invocation or the close callback throws, or the actor is interrupted), the exception is propagated to the
+    * enclosing scope, and rethrown by this method.
     */
   def close(): Unit =
-    c.doneOrClosed().discard
-    terminated.await()
+    c.doneOrClosed() match
+      case _: ChannelClosed => terminated.exceptionally(_ => ()).get()
+      case ()               => unwrapExecutionException(terminated.get())
 end ActorRef
 
 /** A reference to an actor created using [[Actor.stateful]], holding a value of type `S`. */

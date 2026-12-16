@@ -85,7 +85,8 @@ supervised:
 
 To stop an actor before its scope ends, call `ref.close()`. Invocations already in the actor's mailbox are processed,
 then the close callback runs, and `close()` returns. Later invocations throw a `ChannelClosedException.Done`. The 
-enclosing scope isn't affected.
+enclosing scope isn't affected, unless the actor fails while closing (e.g. a `tell` invocation throws). Then, the
+exception is propagated to the scope, and rethrown by `close()`.
 
 ## Stateful actors
 
