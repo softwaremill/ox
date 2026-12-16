@@ -2,7 +2,7 @@ package ox.channels
 
 import ox.*
 
-import java.util.concurrent.CompletableFuture
+import java.util.concurrent.{CompletableFuture, CountDownLatch}
 import scala.util.control.NonFatal
 
 object Actor:
@@ -14,6 +14,8 @@ object Actor:
     * propagated to the caller, and the actor continues. Fatal exceptions, or exceptions that occur during [[ActorRef.tell]] invocations,
     * cause the actor's channel to be closed with an error, and are propagated to the enclosing scope.
     *
+    * The actor can be stopped before its scope ends using [[ActorRef.close]].
+    *
     * The actor's mailbox (incoming channel) will have a capacity as specified by the [[BufferCapacity]] in scope.
     *
     * @param close
@@ -21,25 +23,47 @@ object Actor:
     */
   def create[T](logic: T, close: Option[T => Unit] = None)(using ox: Ox, sc: BufferCapacity): ActorRef[T] =
     val c = BufferCapacity.newChannel[T => Unit]
-    val ref = ActorRef(c)
+    val terminated = CountDownLatch(1)
     forkDiscard {
       try
-        forever {
-          try
-            val m = c.receive()
-            m(logic)
-          catch
-            case t: Throwable =>
-              c.error(t)
-              throw t
+        repeatWhile {
+          c.receiveOrClosed() match
+            case ChannelClosed.Done => false
+            // only the actor itself errors the channel, and it then stops receiving
+            case e: ChannelClosed.Error    => throw e.toThrowable
+            case m: (T => Unit) @unchecked => m(logic); true
         }
-      finally close.foreach(c => uninterruptible(c(logic)))
+      catch
+        case t: Throwable =>
+          c.errorOrClosed(t).discard
+          throw t
+      finally
+        close.foreach(c => uninterruptible(c(logic)))
+        terminated.countDown()
     }
-    ref
+    ActorRef(c, terminated)
   end create
+
+  /** Creates a new actor, that is a fork in the current concurrency scope, which holds a value of type `S`, starting with `initial`. The
+    * value is replaced by functions passed to [[StatefulActorRef.ask]] or [[StatefulActorRef.tell]], which are run serially, one after
+    * another, on the actor's thread.
+    *
+    * Each function runs exactly once, so it may have side effects (e.g. I/O, or sending invocations to other actors). `S` should be
+    * immutable, as it's passed to and returned by these functions.
+    *
+    * If a function throws, the state is left unchanged. Exceptions are handled as in [[create]]: non-fatal exceptions thrown when handling
+    * an `ask` are propagated to the caller and the actor continues; other exceptions are propagated to the enclosing scope, and the actor
+    * closes.
+    *
+    * The actor's mailbox (incoming channel) will have a capacity as specified by the [[BufferCapacity]] in scope.
+    */
+  def stateful[S](initial: S)(using Ox, BufferCapacity): StatefulActorRef[S] = StatefulActorRef(create(StateHolder(initial)))
 end Actor
 
-class ActorRef[T](c: Sink[T => Unit]):
+class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CountDownLatch):
+  // kept for binary compatibility; such a reference isn't backed by an actor's fork, so there's no termination to wait for
+  def this(c: Sink[T => Unit]) = this(c, CountDownLatch(0))
+
   /** Send an invocation to the actor and await for the result.
     *
     * The `f` function should be an invocation of a method on `T` and should not directly or indirectly return the `T` value, as this might
@@ -47,6 +71,10 @@ class ActorRef[T](c: Sink[T => Unit]):
     *
     * Any non-fatal exceptions thrown by `f` will be propagated to the caller and the actor will continue processing other invocations.
     * Fatal exceptions will be propagated to the actor's enclosing scope, and the actor will close.
+    *
+    * @throws ChannelClosedException
+    *   If the actor is closed: [[ChannelClosedException.Done]] after [[close]], [[ChannelClosedException.Error]] if the actor's scope
+    *   ended, or the actor failed.
     */
   def ask[U](f: T => U): U =
     val cf = new CompletableFuture[U]()
@@ -68,6 +96,55 @@ class ActorRef[T](c: Sink[T => Unit]):
     * in the actor's mailbox (incoming channel).
     *
     * Any exceptions thrown by `f` will be propagated to the actor's enclosing scope, and the actor will close.
+    *
+    * @throws ChannelClosedException
+    *   If the actor is closed.
     */
   def tell(f: T => Unit): Unit = c.send(f)
+
+  /** Stops the actor: invocations sent afterwards throw a [[ChannelClosedException.Done]]. Invocations which are already in the mailbox are
+    * processed, then the actor's close callback is run, and the actor's fork completes, without affecting the enclosing scope. Blocks until
+    * this is done.
+    *
+    * Can be called many times, and from any thread except the actor's own (from within the actor's logic, this deadlocks). If the actor has
+    * already closed (e.g. its scope ended), returns immediately. If an invocation processed while closing throws, the exception is
+    * propagated as usual: to the caller for an [[ask]], to the enclosing scope for a [[tell]].
+    */
+  def close(): Unit =
+    c.doneOrClosed().discard
+    terminated.await()
 end ActorRef
+
+/** A reference to an actor created using [[Actor.stateful]], holding a value of type `S`. */
+class StatefulActorRef[S] private[channels] (ref: ActorRef[StateHolder[S]]):
+  /** Replaces the actor's state with the first element of the pair returned by `f`, and returns the second element. Blocks until `f` is
+    * processed.
+    *
+    * If `f` throws, the state is unchanged. Non-fatal exceptions are propagated to the caller, and the actor continues processing other
+    * invocations. Fatal exceptions will be propagated to the actor's enclosing scope, and the actor will close.
+    *
+    * @throws ChannelClosedException
+    *   If the actor is closed, see [[ActorRef.ask]].
+    */
+  def ask[U](f: S => (S, U)): U = ref.ask(_.modify(f))
+
+  /** Replaces the actor's state with the result of `f`, in the background (fire-and-forget). Might block until there's enough space in the
+    * actor's mailbox.
+    *
+    * If `f` throws, the exception is propagated to the actor's enclosing scope, and the actor will close.
+    *
+    * @throws ChannelClosedException
+    *   If the actor is closed.
+    */
+  def tell(f: S => S): Unit = ref.tell(_.modify(s => (f(s), ())))
+
+  /** Stops the actor, after processing the invocations which are already in the mailbox. See [[ActorRef.close]]. */
+  def close(): Unit = ref.close()
+end StatefulActorRef
+
+/** Accessed only from the actor's thread. */
+private[channels] class StateHolder[S](private var state: S):
+  def modify[U](f: S => (S, U)): U =
+    val (next, result) = f(state)
+    state = next
+    result

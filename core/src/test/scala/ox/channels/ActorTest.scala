@@ -91,4 +91,36 @@ class ActorTest extends AnyFlatSpec with Matchers:
 
     an[ChannelClosedException] should be thrownBy actor.ask(_.f(5))
   }
+
+  it should "process the invocations in the mailbox before close returns" in supervised {
+    var state = 0L
+    val logic = new Test1:
+      override def f(x: Int): Long =
+        sleep(10.millis)
+        state += x
+        state
+
+    val ref = Actor.create(logic)
+    for _ <- 1 to 10 do ref.tell(_.f(1).discard)
+    ref.close()
+
+    state shouldBe 10
+  }
+
+  it should "reject invocations after close" in supervised {
+    val ref = Actor.create(1)
+    ref.close()
+
+    an[ChannelClosedException.Done] should be thrownBy ref.ask(identity)
+  }
+
+  it should "run the close callback before close returns, without ending the scope" in {
+    val isClosed = new AtomicBoolean(false)
+    val result = supervised:
+      val ref = Actor.create(1, Some(_ => isClosed.set(true)))
+      ref.close()
+      isClosed.get()
+
+    result shouldBe true
+  }
 end ActorTest
