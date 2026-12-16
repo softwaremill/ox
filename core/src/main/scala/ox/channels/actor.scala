@@ -24,6 +24,7 @@ object Actor:
   def create[T](logic: T, close: Option[T => Unit] = None)(using ox: Ox, sc: BufferCapacity): ActorRef[T] =
     val c = BufferCapacity.newChannel[T => Unit]
     val terminated = new CompletableFuture[Unit]()
+    def runCloseCallback(): Unit = close.foreach(c => uninterruptible(c(logic)))
     forkDiscard {
       try
         try
@@ -35,9 +36,11 @@ object Actor:
         catch
           case t: Throwable =>
             c.errorOrClosed(t).discard
+            try runCloseCallback()
+            catch case t2: Throwable => t.addSuppressed(t2)
             throw t
-        finally close.foreach(c => uninterruptible(c(logic)))
         end try
+        runCloseCallback()
         terminated.complete(()).discard
       catch
         case t: Throwable =>
@@ -55,9 +58,8 @@ object Actor:
     * Each function runs exactly once, so it may have side effects (e.g. I/O, or sending invocations to other actors). `S` should be
     * immutable, as it's passed to and returned by these functions.
     *
-    * If a function throws, the state is left unchanged. Exceptions are handled as in [[create]]: non-fatal exceptions thrown when handling
-    * an `ask` are propagated to the caller and the actor continues; other exceptions are propagated to the enclosing scope, and the actor
-    * closes.
+    * If a function throws, the state is left unchanged. See [[StatefulActorRef.ask]] and [[StatefulActorRef.tell]] for how exceptions are
+    * propagated.
     *
     * The actor's mailbox (incoming channel) will have a capacity as specified by the [[BufferCapacity]] in scope.
     */
@@ -110,8 +112,8 @@ class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: Completable
     * processed, then the actor's close callback is run, and the actor's fork completes, without affecting the enclosing scope. Blocks until
     * this is done.
     *
-    * Can be called many times, and from any thread except the actor's own (from within the actor's logic, this deadlocks). If the actor is
-    * already closed (e.g. its scope ended, or `close` was called before), waits until it terminates, without throwing.
+    * Can be called many times, but not from within the actor's logic or its close callback (this deadlocks). If the actor is already closed
+    * (e.g. its scope ended, or `close` was called before), waits until it terminates, without throwing.
     *
     * Non-fatal exceptions thrown by [[ask]] invocations processed while closing are propagated to their callers only. If the actor fails
     * while closing (a [[tell]] invocation or the close callback throws, or the actor is interrupted), the exception is propagated to the
