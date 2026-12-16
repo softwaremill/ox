@@ -67,7 +67,9 @@ object Actor:
 end Actor
 
 class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: CompletableFuture[Unit]):
-  // kept for binary compatibility; such a reference isn't backed by an actor's fork, so there's no termination to wait for
+  /** Creates a reference which sends invocations to `c`, for mailboxes whose receiving side is managed by the caller. Use [[Actor.create]]
+    * to create an actor along with its reference.
+    */
   def this(c: Sink[T => Unit]) = this(c, CompletableFuture.completedFuture(()))
 
   /** Send an invocation to the actor and await for the result.
@@ -118,6 +120,9 @@ class ActorRef[T] private[channels] (c: Sink[T => Unit], terminated: Completable
     * Non-fatal exceptions thrown by [[ask]] invocations processed while closing are propagated to their callers only. If the actor fails
     * while closing (a [[tell]] invocation or the close callback throws, or the actor is interrupted), the exception is propagated to the
     * enclosing scope, and rethrown by this method.
+    *
+    * For a reference created directly from a mailbox (not using [[Actor.create]]), only marks the mailbox as done, and returns immediately.
+    * Processing the invocations which remain in the mailbox is up to its receiver.
     */
   def close(): Unit =
     c.doneOrClosed() match
