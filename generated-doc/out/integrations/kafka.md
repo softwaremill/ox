@@ -3,7 +3,7 @@
 Dependency:
 
 ```scala
-"com.softwaremill.ox" %% "kafka" % "1.0.9"
+"com.softwaremill.ox" %% "kafka" % "1.1.3"
 ```
 
 `Flow`s which read from a Kafka topic, mapping stages and drains which publish to Kafka topics are available through
@@ -80,7 +80,7 @@ import ox.kafka.ReceivedMessage
 
 case class SendPacket[K, V](
   send: List[ProducerRecord[K, V]], 
-  commit: List[ReceivedMessage[_, _]])
+  commit: List[ReceivedMessage[?, ?]])
 ```
 
 The `send` list contains the messages to be sent (each message is a Kafka `ProducerRecord`). The `commit` list contains

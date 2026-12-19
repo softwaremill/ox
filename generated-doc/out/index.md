@@ -1,8 +1,9 @@
 # Ox
 
-Safe direct-style streaming, concurrency and resiliency for Scala on the JVM. Requires JDK 21+ & Scala 3.
+Safe direct-style streaming, concurrency and resiliency for Scala.
+For Scala 3. On the JVM, requires JDK 21+. Experimental support for Scala Native.
 
-To start using Ox, add the `com.softwaremill.ox::core:1.0.9` [dependency](info/dependency.md) to your project. 
+To start using Ox, add the `com.softwaremill.ox::core:1.1.3` [dependency](info/dependency.md) to your project. 
 Then, take a look at the tour of Ox, or follow one of the topics listed in the menu to get to know Ox's API!
 
 In addition to this documentation, ScalaDocs can be browsed at [https://javadoc.io](https://www.javadoc.io/doc/com.softwaremill.ox).
@@ -94,6 +95,7 @@ In addition to this documentation, ScalaDocs can be browsed at [https://javadoc.
    integrations/mdc-logback
    integrations/cron4s
    integrations/otel-context
+   integrations/otel-tracing
    integrations/tapir
    integrations/sttp-client
 
