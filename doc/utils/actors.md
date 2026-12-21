@@ -48,9 +48,8 @@ If a non-fatal exception is thrown by the invocation, it's propagated to the cal
 other invocations. Fatal exceptions (e.g. interruptions) are propagated to the enclosing actor's scope, and the actor
 closes - trying to create another invocation will throw an exception.
 
-In this approach, actor's internal state usually has to be mutable. For a more functional style, an actor's 
-implementation can contain a state machine with a single mutable field, containing the current state; each invocation of
-an actor's method can then match on the current state, and calculate the next one.
+In this approach, actor's internal state usually has to be mutable. For a more functional style, see 
+[stateful actors](#stateful-actors) below.
 
 ## Tell
 
@@ -82,4 +81,27 @@ supervised:
   
   // preventing the scope from closing
   never
+```
+
+To stop an actor before its scope ends, call `ref.close()`. Invocations already in the actor's mailbox are processed,
+then the close callback runs, and `close()` returns. Later invocations throw a `ChannelClosedException.Done`. The 
+enclosing scope isn't affected, unless the actor fails while closing (e.g. a `tell` invocation throws). Then, the
+exception is propagated to the scope, and rethrown by `close()`.
+
+## Stateful actors
+
+An actor can also hold an immutable value, which is replaced by functions passed to `ask` and `tell`. Each function 
+runs exactly once, on the actor's thread, so it may have side effects. If it throws, the state is left unchanged:
+
+```scala mdoc:compile-only
+import ox.supervised
+import ox.channels.*
+
+case class Counter(total: Int, calls: Int)
+
+supervised:
+  val ref = Actor.stateful(Counter(0, 0))
+
+  ref.tell(c => c.copy(calls = c.calls + 1)) // fire-and-forget
+  ref.ask(c => (Counter(c.total + 5, c.calls + 1), c.total + 5)) // returns 5
 ```
