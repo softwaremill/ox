@@ -38,6 +38,7 @@ val logback = "ch.qos.logback" % "logback-classic" % "1.6.6"
 val jsoniterVersion = "2.43.0"
 val jsoniterCore = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % jsoniterVersion
 val jsoniterMacros = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % jsoniterVersion
+val commonsCsv = "org.apache.commons" % "commons-csv" % "1.14.1"
 
 // used during CI to verify that the documentation compiles
 val compileDocumentation: TaskKey[Unit] = taskKey[Unit]("Compiles documentation throwing away its output")
@@ -119,38 +120,16 @@ lazy val flowJson: Project = (project in file("flow-json"))
 lazy val flowCsv: Project = (project in file("flow-csv"))
   .settings(
     name := "flow-csv",
-    scalacOptions += "-WunstableInlineAccessors",
-    libraryDependencies ++= Seq(
-      "org.apache.commons" % "commons-csv" % "1.14.1",
-      scalaTest
-    )
+    libraryDependencies ++= Seq(commonsCsv, scalaTest)
   )
   .dependsOn(core)
 
-lazy val flowCsvCompilationTests: Project = (project in file("flow-csv-compilation-tests"))
+// the codecs are expanded inline in the user's code, so they are also compiled under explicit nulls
+lazy val flowCsvExplicitNullsTests: Project = (project in file("flow-csv-explicit-nulls-tests"))
   .settings(
-    name := "flow-csv-compilation-tests",
-    scalacOptions ++= Seq(
-      "-explain",
-      "-explain-types"
-    ),
-    publish / skip := true,
-    libraryDependencies += scalaTest
-  )
-  .dependsOn(flowCsv)
-
-/** Separate project to test under explicit nulls*/
-lazy val flowCsvCompilationTestsExplicitNulls: Project = (project in file("flow-csv-compilation-tests-explicit-nulls"))
-  .settings(
-    name := "flow-csv-compilation-tests-explicit-nulls",
-    scalacOptions ++= Seq(
-      "-Yexplicit-nulls",
-      "-explain",
-      "-explain-types"
-    ),
-    publish / skip := true,
-    // the same sources as flowCsvCompilationTests: two projects cannot share a baseDirectory, so the source tree is pointed at explicitly
-    Test / unmanagedSourceDirectories := Seq((flowCsvCompilationTests / baseDirectory).value / "src" / "test" / "scala"),
+    name := "flow-csv-explicit-nulls-tests",
+    scalacOptions += "-Yexplicit-nulls",
+    publishArtifact := false,
     libraryDependencies += scalaTest
   )
   .dependsOn(flowCsv)
@@ -211,9 +190,6 @@ lazy val documentation: Project = (project in file("generated-doc")) // importan
     flowReactiveStreams,
     flowJson,
     flowCsv,
-    flowCsvCompilationTests,
-    // flowCsvCompilationTestsExplicitNulls is deliberately not aggregated: it currently fails, having found two genuine defects in the inline
-    // codecs (see its scaladoc). Run it explicitly - `flowCsvCompilationTestsExplicitNulls/test` - until those are fixed.
     cron,
     otelContext,
     otelTracing

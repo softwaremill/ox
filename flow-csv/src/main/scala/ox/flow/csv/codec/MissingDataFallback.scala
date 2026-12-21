@@ -1,27 +1,16 @@
 package ox.flow.csv.codec
 
-/** Provides a default value for fields when a row has fewer columns than expected (ragged rows). Consulted when DisallowRaggedRows is
-  * absent on the format.
+/** The value of a field which has no cell: either the record is shorter than expected (ragged), or the header doesn't name the field.
   *
-  * An instance for Option is always in scope (companion object). Primitive defaults (0, "", false, etc.) require
+  * Optional: derived decoders use the field's default value if there is one, otherwise a `MissingDataFallback` if one is in scope, and
+  * otherwise fail to decode the record. Provided for `Option`s (as `None`); defaults for other basic types can be imported using
   * `import ox.flow.csv.codec.default.missingDataFallback.given`.
-  *
-  * @see
-  *   [[NullFallback]]
-  * @see
-  *   [[Decoder]]
   */
-@scala.annotation.implicitNotFound(
-  """No MissingDataFallback instance for ${T}. Ragged rows require each field type to handle missing columns. Options:
-  1. Change field type to Option[${T}] (instance provided automatically)
-  2. Import primitive defaults: import ox.flow.csv.codec.default.missingDataFallback.given
-  3. Provide your own: given MissingDataFallback[${T}]"""
-)
 trait MissingDataFallback[+T]:
   def missingFallback: T
-end MissingDataFallback
 
 object MissingDataFallback:
+  def apply[T](value: => T): MissingDataFallback[T] = new MissingDataFallback[T]:
+    def missingFallback: T = value
 
-  given [T]: MissingDataFallback[Option[T]] with
-    override def missingFallback: Option[T] = None
+  given [T] => MissingDataFallback[Option[T]] = MissingDataFallback(None)

@@ -1,56 +1,38 @@
 package ox.flow.csv.codec
 
-/** Primitive default instances for [[MissingDataFallback]] and [[NullFallback]].
+/** Fallbacks for basic types: empty strings, zeros and `false`. Opt-in, as they hide that a value was absent.
   *
-  * Import all: `import ox.flow.csv.codec.default.all.given` Import by typeclass:
-  * `import ox.flow.csv.codec.default.missingDataFallback.given` `import ox.flow.csv.codec.default.nullFallback.given`
+  * {{{
+  * import ox.flow.csv.codec.default.all.given                 // both
+  * import ox.flow.csv.codec.default.missingDataFallback.given // missing cells only
+  * import ox.flow.csv.codec.default.nullFallback.given        // null cells only
+  * }}}
   */
 object default:
-
   object missingDataFallback:
-    given MissingDataFallback[String] with
-      override def missingFallback: String = ""
-    given MissingDataFallback[Int] with
-      override def missingFallback: Int = 0
-    given MissingDataFallback[Long] with
-      override def missingFallback: Long = 0L
-    given MissingDataFallback[Double] with
-      override def missingFallback: Double = 0.0
-    given MissingDataFallback[Float] with
-      override def missingFallback: Float = 0.0f
-    given MissingDataFallback[Short] with
-      override def missingFallback: Short = 0
-    given MissingDataFallback[Byte] with
-      override def missingFallback: Byte = 0
-    given MissingDataFallback[Boolean] with
-      override def missingFallback: Boolean = false
-    given MissingDataFallback[BigDecimal] with
-      override def missingFallback: BigDecimal = BigDecimal(0)
-    given MissingDataFallback[BigInt] with
-      override def missingFallback: BigInt = BigInt(0)
+    given MissingDataFallback[String] = MissingDataFallback("")
+    given MissingDataFallback[Int] = MissingDataFallback(0)
+    given MissingDataFallback[Long] = MissingDataFallback(0L)
+    given MissingDataFallback[Double] = MissingDataFallback(0.0)
+    given MissingDataFallback[Float] = MissingDataFallback(0.0f)
+    given MissingDataFallback[Short] = MissingDataFallback(0: Short)
+    given MissingDataFallback[Byte] = MissingDataFallback(0: Byte)
+    given MissingDataFallback[Boolean] = MissingDataFallback(false)
+    given MissingDataFallback[BigDecimal] = MissingDataFallback(BigDecimal(0))
+    given MissingDataFallback[BigInt] = MissingDataFallback(BigInt(0))
   end missingDataFallback
 
   object nullFallback:
-    given NullFallback[String] with
-      override def nullFallback: String = ""
-    given NullFallback[Int] with
-      override def nullFallback: Int = 0
-    given NullFallback[Long] with
-      override def nullFallback: Long = 0L
-    given NullFallback[Double] with
-      override def nullFallback: Double = 0.0
-    given NullFallback[Float] with
-      override def nullFallback: Float = 0.0f
-    given NullFallback[Short] with
-      override def nullFallback: Short = 0
-    given NullFallback[Byte] with
-      override def nullFallback: Byte = 0
-    given NullFallback[Boolean] with
-      override def nullFallback: Boolean = false
-    given NullFallback[BigDecimal] with
-      override def nullFallback: BigDecimal = BigDecimal(0)
-    given NullFallback[BigInt] with
-      override def nullFallback: BigInt = BigInt(0)
+    given NullFallback[String] = NullFallback("")
+    given NullFallback[Int] = NullFallback(0)
+    given NullFallback[Long] = NullFallback(0L)
+    given NullFallback[Double] = NullFallback(0.0)
+    given NullFallback[Float] = NullFallback(0.0f)
+    given NullFallback[Short] = NullFallback(0: Short)
+    given NullFallback[Byte] = NullFallback(0: Byte)
+    given NullFallback[Boolean] = NullFallback(false)
+    given NullFallback[BigDecimal] = NullFallback(BigDecimal(0))
+    given NullFallback[BigInt] = NullFallback(BigInt(0))
   end nullFallback
 
   object all:

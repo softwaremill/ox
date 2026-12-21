@@ -1,36 +1,39 @@
 package ox.flow.csv
 
+import ox.channels.BufferCapacity
 import ox.flow.Flow
-import ox.flow.csv.codec.{RowEncoder}
-import ox.flow.csv.format.{DecodingFormat, HeadedPrinter}
-import ox.flow.csv.format.PrinterFormat.HeadlessPrinter
+import ox.flow.csv.codec.{RawRow, RowEncoder}
+import ox.flow.csv.internal.macros
 
-/** Reading a flow of CSV text.
-  *
-  * {{{
-  * flow.decodeCsv(Format.Rfc4180.decodeNoHeader[Person])
-  * flow.decodeCsv(Format.Rfc4180.dropFirstLine.decodeNoHeader[Person])
-  * flow.decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Person])
-  * flow.decodeCsv(Format.Rfc4180.prependHeader(names).decodeHeaderAware[Person])
-  * flow.decodeCsv(Format.Rfc4180.dropFirstLine.prependHeader(names).decodeHeaderAware[Person])
-  * flow.decodeCsv(Format.Rfc4180.firstLineAsHeader.decodeHeaderAware[Person].keepInputHeader)
-  *
-  * flow.decodeCsvLines(Format.Rfc4180.decodeNoHeader[Person])
-  * }}}
-  */
-extension (csv: Flow[String])
-  def decodeCsv[Out](decode: DecodingFormat[Out]): Out = decode(csv, perLine = false)
+import scala.deriving.Mirror
 
-  /** As [[decodeCsv]], assuming each element of this flow to be one line*/
-  def decodeCsvLines[Out](decode: DecodingFormat[Out]): Out = decode(csv, perLine = true)
+extension (flow: Flow[String])
+  /** Decodes CSV text, split into arbitrary chunks, as described by `decoding`:
+    * {{{
+    * Flow.fromFile(path).decodeStringUtf8.decodeCsv(CsvFormat.Default.firstLineAsHeader.decodeHeaderAware[Person])
+    * }}}
+    */
+  def decodeCsv[Out](decoding: CsvDecoding[Out])(using BufferCapacity): Out = decoding.run(flow, perLine = false)
 
-/** Writing a flow as CSV text.
-  *
-  * {{{
-  * flow.encodeCsv(Format.Rfc4180)
-  * flow.encodeCsv(Format.Rfc4180.encodeWithHeaderOf)
-  * flow.encodeCsv(Format.Rfc4180.encodeWithHeader(names))
-  * }}}
-  */
-extension [In,P](data: DataOnlyCsvFlow[In]) def encodeCsv(format: HeadlessPrinter[P])(using enc: RowEncoder[In,P]): Flow[String] = format.writeCsv(data.map(enc.encodeRow))
-extension [In,P](data: HeadedCsvFlow[P,In]) def encodeCsv(format: HeadedPrinter[P])(using enc: RowEncoder[In,P]): Flow[String] = format.writeCsv(data.transform((h,f)=>(h,f.map(enc.encodeRow))))
+  /** Decodes CSV text, split into lines without the line terminators, as described by `decoding`. */
+  def decodeCsvLines[Out](decoding: CsvDecoding[Out])(using BufferCapacity): Out = decoding.run(flow, perLine = true)
+end extension
+
+extension [T](flow: Flow[T])
+  /** Encodes the values as CSV text, one string per record, without a header. */
+  def encodeCsv[Row <: RawRow.Nullable](format: CsvFormat[Row])(using encoder: RowEncoder[T, Row]): Flow[String] =
+    format.writeCsv(flow.map(encoder.encodeRow))
+
+  /** Precedes the values with the given header, e.g. to encode them using [[encodeCsv]]. */
+  def withCsvHeader(name: String, names: String*): HeadedCsvFlow[RawRow.Plain, T] = HeadedCsvFlow(RawRow.NonEmpty.of(name, names*), flow)
+
+  /** Precedes the values with a header consisting of the names of the fields of `T`. */
+  inline def withCsvFieldHeader(using m: Mirror.ProductOf[T]): HeadedCsvFlow[RawRow.Plain, T] =
+    val names = macros.fieldLabels[T]
+    HeadedCsvFlow(if names.isEmpty then RawRow.Empty else RawRow.NonEmpty.unsafe(names), flow)
+end extension
+
+extension [H, T](flow: HeadedCsvFlow[H, T])
+  /** Encodes the header followed by the values as CSV text, one string per record. */
+  def encodeCsv[Row <: RawRow.Nullable](format: HeadedCsvFormat[Row])(using header: H <:< Row, encoder: RowEncoder[T, Row]): Flow[String] =
+    format.writeCsv(flow.mapHeader(header).mapRows(encoder.encodeRow))
