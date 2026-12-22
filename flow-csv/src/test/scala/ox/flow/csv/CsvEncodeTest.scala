@@ -43,8 +43,9 @@ class CsvEncodeTest extends AnyFlatSpec with Matchers:
     Flow.fromValues(Note(1, None)).withCsvFieldHeader.encodeCsv(CsvFormat.MySql.firstLineAsHeader).runToList().mkString shouldBe
       "id\ttext\n1\t\\N\n"
 
-  it should "encode a case class without fields as an empty record" in:
-    Flow.fromValues(Nothing0()).encodeCsv(CsvFormat.Default).runToList() shouldBe List("\r\n")
+  it should "reject a case class without fields, as it can't be read back" in:
+    val e = the[CsvEncodeException] thrownBy Flow.fromValues(Nothing0()).encodeCsv(CsvFormat.Default).runToList()
+    e.column shouldBe -1
 
   it should "use the builder's settings" in:
     val format = CsvFormat.Default.builder.withDelimiter(';').withRecordSeparator("\n").withQuoteMode(QuoteMode.All).build
@@ -60,7 +61,7 @@ class CsvEncodeTest extends AnyFlatSpec with Matchers:
 
   it should "fail with CsvEncodeException, naming the field" in:
     val e = the[CsvEncodeException] thrownBy Flow.fromValues(Account("a", Secret(""))).encodeCsv(CsvFormat.Default).runToList()
-    (e.index, e.field) shouldBe (1, "password")
+    (e.column, e.field) shouldBe (1, Some("password"))
     e.getCause shouldBe an[IllegalArgumentException]
 
   it should "re-encode parsed headed rows" in:

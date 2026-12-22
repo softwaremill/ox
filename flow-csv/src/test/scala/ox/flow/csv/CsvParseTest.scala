@@ -70,10 +70,6 @@ class CsvParseTest extends AnyFlatSpec with Matchers:
     val format = CsvFormat.Default.builder.withTrim(true).build
     format.parseCsv(Flow.fromValues(" a , b \n")).runToList() shouldBe List(row("a", "b"))
 
-  it should "ignore a trailing delimiter" in:
-    val format = CsvFormat.Default.builder.withTrailingDelimiter(true).build
-    format.parseCsv(Flow.fromValues("a,b,\n")).runToList() shouldBe List(row("a", "b"))
-
   it should "keep dropFirstLine" in:
     val format = CsvFormat.Default.dropFirstLine.builder.withDelimiter(';').build
     format.parseCsv(Flow.fromValues("x;y\na;b\n")).runToList() shouldBe List(row("a", "b"))

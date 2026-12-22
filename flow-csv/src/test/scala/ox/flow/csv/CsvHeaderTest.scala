@@ -28,7 +28,8 @@ class CsvHeaderTest extends AnyFlatSpec with Matchers:
   it should "fail for a column missing from the header without a default" in:
     val e = the[CsvDecodeException] thrownBy Flow.fromValues("name\nalice\n").decodeCsv(headed.decodeHeaderAware[Person]).runToList()
     e.recordNumber shouldBe 2
-    e.fieldFailures shouldBe List(FieldFailure.MissingValue(1, "age"))
+    e.fieldFailures shouldBe List(FieldFailure.MissingValue("age", -1))
+    e.getMessage should include("field age (no such column)")
 
   it should "use the first column if a name is repeated" in:
     Flow.fromValues("name,age,age\nalice,1,2\n").decodeCsv(headed.decodeHeaderAware[Person]).runToList() shouldBe List(Person("alice", 1))

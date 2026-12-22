@@ -26,8 +26,12 @@ final class CsvFormat[Row <: RawRow.Nullable] private[csv] (private[csv] val set
   /** Parses CSV text, split into lines without the line terminators, e.g. by [[ox.flow.FlowOps.linesUtf8]]. */
   def parseCsvLines(lines: Flow[String])(using BufferCapacity): Flow[Row] = records(lines, perLine = true).map(rowOf)
 
-  /** Writes the records as CSV text, one string per record (including the record separator). */
-  def writeCsv(rows: Flow[Row]): Flow[String] = apache.printRows(apacheFormat, rows)
+  /** Writes the records as CSV text, one string per record (including the record separator).
+    *
+    * A record which would be read back differently fails the flow with a [[CsvEncodeException]], e.g. if a cell equals the null string, or
+    * contains the delimiter while the format has neither a quote nor an escape character.
+    */
+  def writeCsv(rows: Flow[Row]): Flow[String] = apache.printRows(apacheFormat, settings, rows)
 
   /** Decodes records into values of type `T` by the position of the cells. Use with [[ox.flow.csv.decodeCsv]]. */
   def decodeNoHeader[T](using decoder: RowDecoder[Row, T]): NoHeaderDecoding[Row, T] = NoHeaderDecoding(this, decoder)
@@ -85,13 +89,14 @@ object CsvFormat:
   final class Builder[Row <: RawRow.Nullable] private[csv] (settings: CsvSettings, skipFirstRecord: Boolean):
     private def copy[R <: RawRow.Nullable](s: CsvSettings): Builder[R] = Builder(s, skipFirstRecord)
 
-    def withDelimiter(delimiter: Char): Builder[Row] = withDelimiter(delimiter.toString)
-    def withDelimiter(delimiter: String): Builder[Row] = copy(settings.copy(delimiter = delimiter))
+    def withDelimiter(delimiter: Char): Builder[Row] = copy(settings.copy(delimiter = delimiter))
     def withQuote(quote: Char): Builder[Row] = copy(settings.copy(quote = Some(quote)))
     def withoutQuote: Builder[Row] = copy(settings.copy(quote = None))
     def withQuoteMode(mode: QuoteMode): Builder[Row] = copy(settings.copy(quoteMode = Some(mode)))
     def withEscape(escape: Char): Builder[Row] = copy(settings.copy(escape = Some(escape)))
     def withoutEscape: Builder[Row] = copy(settings.copy(escape = None))
+
+    /** The separator written after each record. When parsing, records are always separated by `\n`, `\r\n` or `\r`. */
     def withRecordSeparator(separator: String): Builder[Row] = copy(settings.copy(recordSeparator = separator))
 
     /** Lines starting with the marker are skipped when parsing. */
@@ -100,15 +105,18 @@ object CsvFormat:
     def withIgnoreEmptyLines(ignore: Boolean): Builder[Row] = copy(settings.copy(ignoreEmptyLines = ignore))
     def withIgnoreSurroundingSpaces(ignore: Boolean): Builder[Row] = copy(settings.copy(ignoreSurroundingSpaces = ignore))
     def withTrim(trim: Boolean): Builder[Row] = copy(settings.copy(trim = trim))
-    def withTrailingDelimiter(trailing: Boolean): Builder[Row] = copy(settings.copy(trailingDelimiter = trailing))
     def withTrailingData(allow: Boolean): Builder[Row] = copy(settings.copy(trailingData = allow))
     def withLenientEof(lenient: Boolean): Builder[Row] = copy(settings.copy(lenientEof = lenient))
 
-    /** Cells matching `nullString` are read as [[ox.flow.csv.codec.NullT]], which is written as `nullString`. */
+    /** Cells matching `nullString` are read as [[ox.flow.csv.codec.NullT]], which is written as `nullString`. It must not contain the
+      * delimiter, the quote character, or line breaks.
+      */
     def withNullString(nullString: String): Builder[RawRow.Nullable] = copy(settings.copy(nullString = Some(nullString)))
     def withoutNullString: Builder[RawRow.Plain] = copy(settings.copy(nullString = None))
 
-    /** @throws IllegalArgumentException if the settings are inconsistent, e.g. the delimiter is the same as the quote */
+    /** @throws IllegalArgumentException
+      *   if the settings are inconsistent, e.g. the delimiter is the same as the quote
+      */
     def build: CsvFormat[Row] = CsvFormat(settings, skipFirstRecord)
   end Builder
 end CsvFormat

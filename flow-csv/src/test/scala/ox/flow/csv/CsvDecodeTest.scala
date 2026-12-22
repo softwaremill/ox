@@ -83,7 +83,7 @@ class CsvDecodeTest extends AnyFlatSpec with Matchers:
     e.cells.toList shouldBe List("bob", "x")
     e.fieldFailures should have size 1
     val failure = e.fieldFailures.head.asInstanceOf[FieldFailure.InvalidValue]
-    (failure.index, failure.field, failure.value) shouldBe (1, "age", "x")
+    (failure.field, failure.column, failure.value) shouldBe ("age", 1, "x")
     failure.cause shouldBe a[NumberFormatException]
     e.getCause shouldBe failure.cause
     e.getMessage should include("record 2")

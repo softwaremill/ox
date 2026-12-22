@@ -3,9 +3,13 @@ package ox.flow.csv.internal
 import org.apache.commons.csv.{CSVFormat, DuplicateHeaderMode}
 import ox.flow.csv.QuoteMode
 
-/** The dialect settings a [[ox.flow.csv.CsvFormat]] is built from. */
+/** The dialect settings a [[ox.flow.csv.CsvFormat]] is built from.
+  *
+  * Some settings of Apache Commons CSV are not supported, as they make the parsed records depend on how the text is split into chunks
+  * (delimiters longer than one character), or silently drop records (a trailing delimiter).
+  */
 private[csv] final case class CsvSettings(
-    delimiter: String,
+    delimiter: Char,
     quote: Option[Char],
     quoteMode: Option[QuoteMode],
     escape: Option[Char],
@@ -15,12 +19,16 @@ private[csv] final case class CsvSettings(
     ignoreEmptyLines: Boolean,
     ignoreSurroundingSpaces: Boolean,
     trim: Boolean,
-    trailingDelimiter: Boolean,
     trailingData: Boolean,
     lenientEof: Boolean
 ):
-  /** @throws IllegalArgumentException if Apache Commons CSV rejects the combination of settings */
+  /** @throws IllegalArgumentException if the combination of settings is inconsistent */
   def toApache: CSVFormat =
+    nullString.foreach: n =>
+      val special = Set(delimiter, '\n', '\r') ++ quote
+      require(!n.exists(special.contains), s"The null string must not contain the delimiter, the quote character, or a line break: '$n'")
+      require(!commentMarker.exists(m => n.headOption.contains(m)), s"The null string must not start with the comment marker: '$n'")
+
     CSVFormat.Builder
       .create()
       .setDelimiter(delimiter)
@@ -33,7 +41,7 @@ private[csv] final case class CsvSettings(
       .setIgnoreEmptyLines(ignoreEmptyLines)
       .setIgnoreSurroundingSpaces(ignoreSurroundingSpaces)
       .setTrim(trim)
-      .setTrailingDelimiter(trailingDelimiter)
+      .setTrailingDelimiter(false)
       .setTrailingData(trailingData)
       .setLenientEof(lenientEof)
       // headers are handled by this module: Apache must hand over every record, the first one included, untouched
@@ -43,12 +51,15 @@ private[csv] final case class CsvSettings(
       .setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL)
       .setAutoFlush(false)
       .get()
+  end toApache
 end CsvSettings
 
 private[csv] object CsvSettings:
   def fromApache(format: CSVFormat): CsvSettings =
+    require(format.getDelimiterString.length == 1, s"Unsupported delimiter: '${format.getDelimiterString}'")
+    require(!format.getTrailingDelimiter, "Unsupported trailing delimiter")
     CsvSettings(
-      delimiter = format.getDelimiterString,
+      delimiter = format.getDelimiterString.charAt(0),
       quote = Option(format.getQuoteCharacter).map(_.charValue),
       quoteMode = Option(format.getQuoteMode).map(QuoteMode.fromApache),
       escape = Option(format.getEscapeCharacter).map(_.charValue),
@@ -58,8 +69,8 @@ private[csv] object CsvSettings:
       ignoreEmptyLines = format.getIgnoreEmptyLines,
       ignoreSurroundingSpaces = format.getIgnoreSurroundingSpaces,
       trim = format.getTrim,
-      trailingDelimiter = format.getTrailingDelimiter,
       trailingData = format.getTrailingData,
       lenientEof = format.getLenientEof
     )
+  end fromApache
 end CsvSettings

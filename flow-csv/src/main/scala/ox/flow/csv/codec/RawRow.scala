@@ -8,7 +8,7 @@ import scala.reflect.ClassTag
   * `Cell` is `String` ([[RawRow.Plain]]) for formats without a null string, and `String | NullT` ([[RawRow.Nullable]]) for formats which
   * define one.
   */
-sealed trait RawRow[+Cell] extends Equals:
+sealed trait RawRow[+Cell <: String | NullT] extends Equals:
   def cells: IArray[Cell]
   def size: Int = cells.length
 
@@ -20,7 +20,7 @@ object RawRow:
   type Nullable = RawRow[String | NullT]
 
   /** A record with at least one cell. Every parsed record is non-empty: an empty line is parsed as a single, empty cell. */
-  final case class NonEmpty[+Cell] private (cells: IArray[Cell]) extends RawRow[Cell]:
+  final case class NonEmpty[+Cell <: String | NullT] private (cells: IArray[Cell]) extends RawRow[Cell]:
     def head: Cell = cells(0)
 
     // IArray is an array, so the generated equality would compare references
@@ -32,11 +32,13 @@ object RawRow:
   end NonEmpty
 
   object NonEmpty:
-    def of[Cell: ClassTag](first: Cell, rest: Cell*): NonEmpty[Cell] = new NonEmpty(IArray.from(first +: rest))
+    def of[Cell <: String | NullT: ClassTag](first: Cell, rest: Cell*): NonEmpty[Cell] = new NonEmpty(IArray.from(first +: rest))
 
-    @publicInBinary private[csv] def unsafe[Cell](cells: IArray[Cell]): NonEmpty[Cell] = new NonEmpty(cells)
+    @publicInBinary private[csv] def unsafe[Cell <: String | NullT](cells: IArray[Cell]): NonEmpty[Cell] = new NonEmpty(cells)
 
-  /** A record with no cells, which is never parsed, but can be written as an empty line. */
-  case object Empty extends RawRow[Nothing]:
-    val cells: IArray[Nothing] = IArray.empty[Nothing](using ClassTag.Nothing)
+  /** A record with no cells. It can't be written, as it would be read back as an empty line. */
+  // RawRow[String] rather than RawRow[Nothing], as the cells must be a String[] (also a valid array of `String | NullT`, which erases to
+  // `Serializable`), while an array of `Nothing` isn't
+  case object Empty extends RawRow[String]:
+    val cells: IArray[String] = IArray.empty[String]
 end RawRow

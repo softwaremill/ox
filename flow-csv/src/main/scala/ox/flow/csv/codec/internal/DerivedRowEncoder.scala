@@ -1,7 +1,7 @@
 package ox.flow.csv.codec.internal
 
 import ox.flow.csv.CsvEncodeException
-import ox.flow.csv.codec.{Encoder, RawRow, RowEncoder}
+import ox.flow.csv.codec.{Encoder, NullT, RawRow, RowEncoder}
 import ox.flow.csv.internal.macros
 
 import scala.annotation.publicInBinary
@@ -10,25 +10,33 @@ import scala.deriving.Mirror
 import scala.reflect.ClassTag
 import scala.util.control.NonFatal
 
+/** The inline methods are expanded in the user's code, which only calls [[create]]: it's part of the binary API. */
 @publicInBinary
 private[csv] object DerivedRowEncoder:
-  final class Impl[T, Cell: ClassTag](names: IArray[String], encoders: List[Encoder[Any, Cell]]) extends RowEncoder[T, RawRow[Cell]]:
-    private val encoderOf = encoders.toArray
+  def create[T, Cell >: String <: String | NullT: ClassTag](
+      names: IArray[String],
+      encoders: List[Encoder[Any, Cell]]
+  ): RowEncoder[T, RawRow[Cell]] =
+    Impl(names, encoders.toArray)
 
+  private final class Impl[T, Cell >: String <: String | NullT: ClassTag](names: IArray[String], encoders: Array[Encoder[Any, Cell]])
+      extends RowEncoder[T, RawRow[Cell]]:
     def encodeRow(value: T): RawRow[Cell] =
       val product = value.asInstanceOf[Product]
-      val cells = new Array[Cell](encoderOf.length)
+      val cells = new Array[Cell](encoders.length)
       var i = 0
       while i < cells.length do
-        try cells(i) = encoderOf(i).encode(product.productElement(i))
-        catch case NonFatal(e) => throw CsvEncodeException(i, names(i), e)
+        try cells(i) = encoders(i).encode(product.productElement(i))
+        catch
+          case NonFatal(e) =>
+            throw CsvEncodeException(s"Cannot encode field ${names(i)} (column $i): ${e.getMessage}", i, Some(names(i)), e)
         i += 1
       if cells.isEmpty then RawRow.Empty else RawRow.NonEmpty.unsafe(IArray.unsafeFromArray(cells))
     end encodeRow
   end Impl
 
-  inline def apply[T, Cell](using m: Mirror.ProductOf[T], ct: ClassTag[Cell]): RowEncoder[T, RawRow[Cell]] =
-    new Impl[T, Cell](macros.fieldLabels[T], encoders[m.MirroredElemTypes, Cell])
+  inline def derive[T, Cell >: String <: String | NullT](using m: Mirror.ProductOf[T], ct: ClassTag[Cell]): RowEncoder[T, RawRow[Cell]] =
+    create[T, Cell](macros.fieldLabels[T], encoders[m.MirroredElemTypes, Cell])
 
   private[csv] inline def encoders[Fields <: Tuple, Cell]: List[Encoder[Any, Cell]] =
     inline erasedValue[Fields] match

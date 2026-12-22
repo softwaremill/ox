@@ -3,18 +3,26 @@ package ox.flow.csv.internal
 import org.apache.commons.csv.{CSVException, CSVFormat, CSVRecord}
 import ox.channels.{BufferCapacity, ChannelClosedException}
 import ox.flow.Flow
-import ox.flow.csv.MalformedCsvException
+import ox.flow.csv.{CsvEncodeException, MalformedCsvException, QuoteMode}
 import ox.flow.csv.codec.{NullT, RawRow}
-import ox.unsupervised
+import ox.{discard, forkUnsupervised, unsupervised}
 
 import java.io.{Closeable, StringWriter, UncheckedIOException}
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
 import scala.util.control.NonFatal
 
 /** Everything that touches Apache Commons CSV. */
 private[csv] object apache:
 
-  def plainRowOf(record: CSVRecord): RawRow.Plain = RawRow.NonEmpty.unsafe(IArray.unsafeFromArray(record.values()))
+  /** In some quote modes, Apache reports an empty unquoted cell as `null` even without a null string; without one, it's an empty string. */
+  def plainRowOf(record: CSVRecord): RawRow.Plain =
+    val values = record.values()
+    var i = 0
+    while i < values.length do
+      if values(i) == null then values(i) = ""
+      i += 1
+    RawRow.NonEmpty.unsafe(IArray.unsafeFromArray(values))
 
   /** Apache reports a cell matching the null string as `null`; such cells become [[NullT]]. */
   def nullableRowOf(record: CSVRecord): RawRow.Nullable =
@@ -40,39 +48,55 @@ private[csv] object apache:
   /** Parses the text, emitting at most one element: the first record, along with a flow of the remaining ones.
     *
     * The remaining records are read from the same parser, which is closed once `emit` returns. Hence that flow can be run only once, while
-    * the first record is being emitted; otherwise it throws an `IllegalStateException`.
+    * the first record is being emitted. Running it again, or reading a record after `emit` returns (e.g. from another thread), throws an
+    * `IllegalStateException`.
     */
   def parseFirstAndRest(format: CSVFormat, data: Flow[String], skipFirst: Boolean)(using
       BufferCapacity
   ): Flow[(CSVRecord, Flow[CSVRecord])] =
     Flow.usingEmit: emit =>
       withRecords(format, data): records =>
-        if skipFirst && records.hasNext then records.next(): Unit
+        if skipFirst && records.hasNext then records.next().discard
         if records.hasNext then
           val first = records.next()
-          val state = AtomicInteger(Fresh)
+          val started = AtomicBoolean(false)
+          // guards the parser: no record is read once it's closed, and it's not closed while a record is read
+          val lock = ReentrantLock()
+          var closed = false
+          def guarded[T](read: => T): T =
+            lock.lock()
+            try
+              if closed then throw rowsOutOfScope
+              read
+            finally lock.unlock()
+
           val rest = Flow.usingEmit[CSVRecord]: emitRecord =>
-            if !state.compareAndSet(Fresh, Running) then
-              throw IllegalStateException(
-                "The rows of a headed CSV flow can be run only once, and only within the function that receives the header"
-              )
-            records.foreach(emitRecord.apply)
+            if !started.compareAndSet(false, true) then throw rowsOutOfScope
+            while guarded(records.hasNext) do emitRecord(guarded(records.next()))
+
           try emit((first, rest))
-          finally state.set(Closed)
+          finally
+            lock.lock()
+            try closed = true
+            finally lock.unlock()
+          end try
         end if
 
-  private val Fresh = 0
-  private val Running = 1
-  private val Closed = 2
+  private def rowsOutOfScope = IllegalStateException(
+    "The rows of a headed CSV flow can be run only once, and only within the function that receives the header"
+  )
 
-  def printRows(format: CSVFormat, rows: Flow[RawRow[String | NullT]]): Flow[String] =
+  def printRows(format: CSVFormat, settings: CsvSettings, rows: Flow[RawRow[String | NullT]]): Flow[String] =
     Flow.usingEmit: emit =>
+      val check = WriteCheck(settings)
       val buffer = StringWriter()
       val printer = adaptExceptions(format.print(buffer))
       var failure: Throwable = null
       try
         rows.runToEmit: row =>
-          adaptExceptions(printer.printRecord(toApacheCells(row)*))
+          val cells = toApacheCells(row)
+          check(cells)
+          adaptExceptions(printer.printRecord(cells*))
           emit(buffer.toString)
           buffer.getBuffer.setLength(0)
       catch
@@ -95,10 +119,66 @@ private[csv] object apache:
     result
   end toApacheCells
 
+  /** Rejects records which would be read back differently, instead of writing them. */
+  private class WriteCheck(settings: CsvSettings):
+    import settings.*
+
+    private val quoted = quote.isDefined
+    // in these modes, every non-null cell is quoted, and a quoted cell is never read as null
+    private val quotesAllStrings = quoted && quoteMode.exists(m => m == QuoteMode.AllNonNull || m == QuoteMode.NonNumeric)
+    // otherwise, Apache quotes a non-empty cell only if it contains special characters, or starts with a character up to '#'
+    private val quotesCommentMarker = quotesAllStrings || (quoted && !quoteMode.contains(QuoteMode.Never) && commentMarker.exists(_ <= '#'))
+    private val quotesEmptyFirstCell = quoted && !quoteMode.contains(QuoteMode.Never)
+    private val canWriteSpecial = quoted || escape.isDefined
+
+    def apply(cells: Array[AnyRef]): Unit =
+      if cells.isEmpty then fail(-1, "a record with no cells can't be written, as it would be read back as an empty line")
+      if cells.length == 1 && ignoreEmptyLines && writtenAsEmpty(cells(0)) then
+        fail(0, "the record would be written as an empty line, which is ignored when reading")
+      var i = 0
+      while i < cells.length do
+        cells(i) match
+          case s: String =>
+            if !canWriteSpecial && s.exists(c => c == delimiter || c == '\n' || c == '\r') then
+              fail(i, "the cell contains the delimiter or a line break, but the format has neither a quote nor an escape character")
+            // when never quoting, Apache escapes the delimiter and line breaks, but not the quote character
+            if quoteMode.contains(QuoteMode.Never) && quote.exists(q => s.contains(q)) then
+              fail(i, "the cell contains the quote character, which is written as is, as the format never quotes")
+            // Apache trims the cells when writing, too
+            if trim && s.trim != s then fail(i, "the cell has leading or trailing whitespace, which the format trims")
+            if !quotesAllStrings && nullString.contains(if ignoreSurroundingSpaces then s.trim else s) then
+              fail(i, "the cell equals the null string, so it would be read back as null")
+            if i == 0 && !quotesCommentMarker && commentMarker.exists(m => s.headOption.contains(m)) then
+              fail(i, "the record starts with the comment marker, so it would be read back as a comment")
+          case _ => ()
+        end match
+        i += 1
+      end while
+    end apply
+
+    private def writtenAsEmpty(cell: AnyRef): Boolean = cell match
+      case s: String => s.isEmpty && !quotesEmptyFirstCell
+      case _         => nullString.contains("")
+
+    private def fail(column: Int, reason: String): Nothing = throw CsvEncodeException(s"Cannot write column $column: $reason", column, None)
+  end WriteCheck
+
   private def withRecords[U](format: CSVFormat, data: Flow[String])(body: Iterator[CSVRecord] => U)(using BufferCapacity): U =
     // the parser runs on the calling thread, as `emit` must be called from it; the text is produced in a fork
     unsupervised:
-      val parser = adaptExceptions(format.parse(ChannelReader(data.runToChannel())))
+      val text = BufferCapacity.newChannel[String | UpstreamFailure]
+      forkUnsupervised {
+        try
+          data.runForeach(text.send)
+          text.done()
+        catch
+          case e: InterruptedException => throw e
+          case e: Throwable            =>
+            text.sendOrClosed(UpstreamFailure(e)).discard
+            text.doneOrClosed().discard
+      }.discard
+
+      val parser = adaptExceptions(format.parse(ChannelReader(text)))
       var failure: Throwable = null
       try
         val records = parser.iterator()
@@ -126,6 +206,7 @@ private[csv] object apache:
   private def adaptAndRethrow(e: Throwable): Nothing =
     e match
       // a failure of the flow producing the text
+      case u: UpstreamException                          => throw u.getCause
       case ChannelClosedException.Error(reason)          => throw reason
       case u: UncheckedIOException if u.getCause != null => adaptAndRethrow(u.getCause)
       case c: CSVException                               => throw MalformedCsvException(c.getMessage, c)

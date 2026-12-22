@@ -39,6 +39,14 @@ class ExplicitNullsUsageTest extends AnyFlatSpec with Matchers:
     val result = Flow.fromValues("alice,x\n").decodeCsv(CsvFormat.Default.decodeNoHeader[Person].attempt).runToList()
     result.head.left.map(_.fieldFailures.map(_.field)) shouldBe Left(List("age"))
 
+  it should "use a decoder given to code generic in the record type" in:
+    def decodeAll[R <: RawRow.Nullable](format: CsvFormat[R])(using RowDecoder[R, Note]) =
+      Flow.fromValues("\\N\ta\n").decodeCsv(format.decodeNoHeader[Note]).runToList()
+    decodeAll(CsvFormat.MySql) shouldBe List(Note(None, Some("a")))
+
+  it should "reject values which can't be written" in:
+    an[CsvEncodeException] should be thrownBy Flow.fromValues(Note(None, Some("\\N"))).encodeCsv(CsvFormat.MySql).runToList()
+
   it should "run with the header" in:
     CsvFormat.Default.firstLineAsHeader
       .parseCsv(Flow.fromValues("a\n1\n"))

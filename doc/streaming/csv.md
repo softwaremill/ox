@@ -54,7 +54,8 @@ string, and so on. There are predefined formats, matching those of Apache Common
 `PostgreSqlCsv` and `PostgreSqlText`.
 
 A format can be customised using its builder. Invalid combinations of settings, such as a delimiter which is the same as
-the quote character, throw an `IllegalArgumentException` when the format is built:
+the quote character, throw an `IllegalArgumentException` when the format is built. The delimiter is a single character;
+the record separator is only used when writing, as `\n`, `\r\n` and `\r` are all recognised when parsing:
 
 ```scala mdoc:compile-only
 import ox.flow.csv.*
@@ -93,7 +94,8 @@ val columnsAndCount: Option[(List[String], Int)] =
 ```
 
 The records are read from the same parser as the header, so the flow passed to that function can be run only once, and
-only within the function. Otherwise, it fails with an `IllegalStateException`. Decoded values can be combined with the
+only until the function returns (also when it's run in another thread). Otherwise, it fails with an
+`IllegalStateException`. Decoded values can be combined with the
 header in the same way, using `decodeHeaderAware[T].keepInputHeader`.
 
 ## Null cells
@@ -127,7 +129,8 @@ Fallbacks for basic types (empty strings, zeros and `false`) can be imported usi
 A record might have fewer cells than there are fields, or the header might not name a field. The value of such a field
 is, in this order:
 
-1. the default value of the field, if it has one;
+1. the default value of the field, if it has one (and, for generic case classes, its type conforms to the field's
+   type);
 2. the value of a `MissingDataFallback` for its type, if one is in scope (for `Option`s, it's `None`);
 3. otherwise, decoding the record fails.
 
@@ -137,7 +140,8 @@ together with the null fallbacks using `import ox.flow.csv.codec.default.all.giv
 ## Decoding failures
 
 By default, a record which can't be decoded fails the flow with a `CsvDecodeException`. It provides the number of the
-record, its cells, and the reason for each field which failed to decode. With `attempt`, such failures are emitted as
+record (counting all records in the text, including the header), its cells, and for each field which failed to decode,
+the reason and the column it was read from. With `attempt`, such failures are emitted as
 values instead, so that the remaining records are still decoded:
 
 ```scala mdoc:compile-only
@@ -177,6 +181,10 @@ Cells are quoted when needed, which can be changed using the builder's `withQuot
 string, so values with `Option` fields can only be written in formats which define one. Raw records can be written using
 `format.writeCsv`.
 
+A record which would be read back differently fails the flow with a `CsvEncodeException`, rather than being written.
+For example, in the `MySql` format a string equal to the null string `\N` can't be told apart from a null, and in a
+format with neither a quote nor an escape character, a cell can't contain the delimiter.
+
 ## Custom codecs
 
 The conversions are driven by type classes from the `ox.flow.csv.codec` package:
@@ -184,8 +192,10 @@ The conversions are driven by type classes from the `ox.flow.csv.codec` package:
 * `Decoder[T]` decodes a single cell from a `String`, and `Encoder[T, String]` encodes it. Instances are provided for
   basic types, and new ones can be created using `map` and `contramap`.
 * `RowDecoder[Row, T]` decodes a whole record by position, and `HeaderDecoder[Row, T]` creates a `RowDecoder` once the
-  header is known. `RowEncoder[T, Row]` encodes a value into a record. These are derived for case classes, using the
-  cell-level instances for each field, but can also be provided explicitly.
+  header is known. `RowEncoder[T, Row]` encodes a value into a record. These are derived for case classes with a single
+  parameter list, using the cell-level instances for each field, but can also be provided explicitly. `Row` is
+  `RawRow.Plain` or `RawRow.Nullable`: in code which is generic in the format's record type, require the instance as a
+  parameter.
 
 ```scala mdoc:compile-only
 import ox.flow.Flow

@@ -14,7 +14,7 @@ trait RowEncoder[-T, Row]:
 
 object RowEncoder:
   inline given plain: [T] => (m: Mirror.ProductOf[T]) => RowEncoder[T, RawRow.Plain] =
-    internal.DerivedRowEncoder[T, String]
+    internal.DerivedRowEncoder.derive[T, String]
 
   inline given nullable: [T] => (m: Mirror.ProductOf[T]) => RowEncoder[T, RawRow.Nullable] =
-    internal.DerivedRowEncoder[T, String | NullT]
+    internal.DerivedRowEncoder.derive[T, String | NullT]
