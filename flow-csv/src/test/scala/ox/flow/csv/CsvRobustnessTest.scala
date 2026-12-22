@@ -70,6 +70,33 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
       throw InterruptedException("upstream")
     an[InterruptedException] should be thrownBy completesIn5s(CsvFormat.Default.parseCsv(upstream).runDrain())
 
+  it should "fail with the upstream failure, even if the upstream flow leaves its thread interrupted" in:
+    for capacity <- List(0, 16) do
+      val upstream = Flow.usingEmit[String]: emit =>
+        emit("x\n")
+        Thread.currentThread.interrupt()
+        throw RuntimeException("upstream")
+      val parsed = CsvFormat.Default.parseCsv(upstream)(using BufferCapacity(capacity))
+      the[RuntimeException] thrownBy completesIn5s(parsed.runDrain()) should have message "upstream"
+
+  it should "emit a record ending with a line break just before an upstream failure, whatever the line break" in:
+    val boom = RuntimeException("boom")
+    for separator <- List("\n", "\r\n", "\r"); quoted <- List(false, true) do
+      val cell = if quoted then "\"2\"" else "2"
+      val upstream = Flow.fromValues(s"1$separator", s"$cell$separator").concat(Flow.failed[String](boom))
+      val seen = List.newBuilder[RawRow.Plain]
+      withClue((separator, quoted)):
+        (the[RuntimeException] thrownBy CsvFormat.Default.parseCsv(upstream).runForeach(seen += _)) shouldBe boom
+        seen.result() shouldBe List(row("1"), row("2"))
+
+  it should "not complete a record ending with an escaped line break before an upstream failure" in:
+    val boom = RuntimeException("boom")
+    val format = CsvFormat.Default.builder.withoutQuote.withEscape('\\').build
+    val seen = List.newBuilder[RawRow.Plain]
+    val upstream = Flow.fromValues("1\n", "2\\\r").concat(Flow.failed[String](boom))
+    (the[RuntimeException] thrownBy format.parseCsv(upstream).runForeach(seen += _)) shouldBe boom
+    seen.result() shouldBe List(row("1"))
+
   it should "stop early, even if the upstream flow fails when it's interrupted" in:
     for capacity <- List(0, 16) do
       val upstream = Flow.usingEmit[String]: emit =>
@@ -227,8 +254,47 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
     val text = format.writeCsv(Flow.fromValues(row("Xray"))).runToList().mkString
     format.parseCsv(Flow.fromValues(text)).runToList() shouldBe List(row("Xray"))
 
+  it should "reject settings under which some values would be read back differently" in:
+    val d = CsvFormat.Default.builder
+    for escape <- List('r', 'n', 't', 'b', 'f') do an[IllegalArgumentException] should be thrownBy d.withEscape(escape).build
+    an[IllegalArgumentException] should be thrownBy d.withQuote(' ').withIgnoreSurroundingSpaces(true).build
+    an[IllegalArgumentException] should be thrownBy d.withQuote('\t').withTrim(true).build
+    an[IllegalArgumentException] should be thrownBy CsvFormat.MongoDbCsv.builder.withQuoteMode(QuoteMode.Never).build
+
+  it should "never silently change the values in a round trip through random formats" in:
+    val random = scala.util.Random(570)
+    def pick[T](options: T*): T = options(random.nextInt(options.size))
+    val specials = List(',', ';', '|', '\t', ' ', '"', '\'', '\\', '#', 'X', 'n', 'a')
+    val values = trickyValues ++ List("n", "na", "nn", "\\n", ",foo", "a;b", "a b", "#")
+    def rowsOf[Cell >: String <: String | NullT: ClassTag](values: List[Cell]): List[RawRow[Cell]] =
+      values.map(RawRow.NonEmpty.of(_)) ++ values.flatMap(v => List(RawRow.NonEmpty.of(v, "test"), RawRow.NonEmpty.of("test", v)))
+    var built = 0
+    def check[Row <: RawRow.Nullable](build: => CsvFormat[Row], rows: List[Row]): Unit =
+      Try(build) match
+        case Failure(_: IllegalArgumentException) => ()
+        case Failure(e)                           => fail("Unexpected failure building a format", e)
+        case Success(format)                      =>
+          built += 1
+          assertRoundTrips(format, rows, minWritten = 1)
+    for _ <- 1 to 1500 do
+      var b = CsvFormat.Default.builder
+        .withDelimiter(pick(specials*))
+        .withQuoteMode(pick(QuoteMode.values.toIndexedSeq*))
+        .withIgnoreEmptyLines(pick(true, false))
+        .withIgnoreSurroundingSpaces(pick(true, false))
+        .withTrim(pick(true, false))
+        .withRecordSeparator(pick("\n", "\r\n", "\r"))
+      b = pick(b.withoutQuote, b.withQuote(pick(specials*)))
+      b = pick(b.withoutEscape, b.withEscape(pick(specials*)))
+      b = pick(b.withoutCommentMarker, b.withCommentMarker(pick(specials*)))
+      pick(None, Some(""), Some("NULL"), Some("\\N"), Some("n")) match
+        case None    => check(b.build, rowsOf(values))
+        case Some(n) => check(b.withNullString(n).build, rowsOf[String | NullT](NullT :: values))
+    end for
+    built should be > 100
+
   /** Every record is either read back unchanged, or rejected with a [[CsvEncodeException]]; some records must be written. */
-  private def assertRoundTrips[Row <: RawRow.Nullable](format: CsvFormat[Row], rows: List[Row]): Unit =
+  private def assertRoundTrips[Row <: RawRow.Nullable](format: CsvFormat[Row], rows: List[Row], minWritten: Int = -1): Unit =
     var written = 0
     for r <- rows do
       Try(format.writeCsv(Flow.fromValues(r)).runToList().mkString) match
@@ -239,7 +305,7 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
           withClue((format, r, text)):
             Try(format.parseCsv(Flow.fromValues(text)).runToList()) shouldBe Success(List(r))
     end for
-    withClue(format)(written should be > rows.size / 4): Unit
+    withClue(format)(written should be >= (if minWritten >= 0 then minWritten else rows.size / 4)): Unit
   end assertRoundTrips
 
   private val trickyValues =

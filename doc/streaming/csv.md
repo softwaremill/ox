@@ -53,8 +53,10 @@ string, and so on. There are predefined formats, matching those of Apache Common
 `Tdf` (tab-separated), `InformixUnload`, `InformixUnloadCsv`, `MongoDbCsv`, `MongoDbTsv`, `MySql`, `Oracle`,
 `PostgreSqlCsv` and `PostgreSqlText`.
 
-A format can be customised using its builder. Invalid combinations of settings, such as a delimiter which is the same as
-the quote character, throw an `IllegalArgumentException` when the format is built. The delimiter is a single character;
+A format can be customised using its builder. Invalid combinations of settings throw an `IllegalArgumentException` when
+the format is built. These include a delimiter which is the same as the quote character, and settings under which some
+values would be read back differently than written, such as an escape character together with a special character
+which is one of `r`, `n`, `t`, `b` or `f` (escaped, these are read as control characters). The delimiter is a single character;
 the record separator is only used when writing, as `\n`, `\r\n` and `\r` are all recognised when parsing:
 
 ```scala mdoc:compile-only

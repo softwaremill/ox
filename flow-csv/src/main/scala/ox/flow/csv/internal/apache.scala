@@ -8,7 +8,7 @@ import ox.flow.csv.codec.{NullT, RawRow}
 import ox.{discard, forkUnsupervised, unsupervised}
 
 import java.io.{Closeable, StringWriter, UncheckedIOException}
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.concurrent.locks.ReentrantLock
 import scala.util.control.NonFatal
 
@@ -180,23 +180,23 @@ private[csv] object apache:
   ): U =
     // the parser runs on the calling thread, as `emit` must be called from it; the text is produced in a fork
     unsupervised:
-      val text = BufferCapacity.newChannel[String | UpstreamFailure]
+      val text = BufferCapacity.newChannel[String]
+      // unlike closing the channel with an error, this keeps the text sent before the failure readable
+      val upstreamFailure = AtomicReference[Throwable]()
       forkUnsupervised {
-        try
-          data.runForeach(text.send)
-          text.doneOrClosed().discard
+        try data.runForeach(text.send)
         catch
           case e: Throwable =>
-            // whatever the failure, the parser must learn that no more text will arrive; once parsing ends, the channel is closed, so
-            // this doesn't block
-            text.sendOrClosed(UpstreamFailure(e)).discard
-            text.doneOrClosed().discard
+            upstreamFailure.set(e)
             if e.isInstanceOf[InterruptedException] then throw e
+        // whatever the failure, the parser must learn that no more text will arrive; this never blocks, nor is interrupted
+        finally text.doneOrClosed().discard
       }.discard
       // unlike `done`, closing with an error also unblocks the producer, if it's waiting to send
       val abort: Throwable => Unit = reason => text.errorOrClosed(reason).discard
 
-      val parser = adaptExceptions(format.parse(ChannelReader(text)))
+      val escape = Option(format.getEscapeCharacter).map(_.charValue)
+      val parser = adaptExceptions(format.parse(ChannelReader(text, upstreamFailure, escape)))
       var failure: Throwable = null
       try
         val records = parser.iterator()

@@ -25,6 +25,19 @@ private[csv] final case class CsvSettings(
   /** @throws IllegalArgumentException if the combination of settings is inconsistent */
   def toApache: CSVFormat =
     require(Set("\n", "\r\n", "\r").contains(recordSeparator), "The record separator must be one of \\n, \\r\\n or \\r")
+    // when writing, Apache escapes the special characters, and a line break as \n or \r; when reading, it turns an escaped r, n, t, b or f
+    // into a control character: hence with an escape character, these letters can't be special
+    if escape.isDefined then
+      val letters = (Seq(delimiter) ++ quote ++ escape ++ commentMarker).filter("rntbf".contains(_))
+      require(letters.isEmpty, s"With an escape character, no special character may be r, n, t, b or f: ${letters.mkString(", ")}")
+    if trim || ignoreSurroundingSpaces then
+      val whitespace = (quote ++ escape ++ commentMarker).filter(c => CsvSettings.hasSurroundingWhitespace(c.toString))
+      require(whitespace.isEmpty, s"The quote, escape and comment characters must not be whitespace, as the format trims it: $whitespace")
+    // when never quoting, a cell starting with an escaped character would be read as a quoted one
+    require(
+      !(quoteMode.contains(QuoteMode.Never) && quote.isDefined && quote == escape),
+      "The escape character must differ from the quote character, as the format never quotes"
+    )
     nullString.foreach: n =>
       val special = Set(delimiter, '\n', '\r') ++ quote
       require(!n.exists(special.contains), s"The null string must not contain the delimiter, the quote character, or a line break: '$n'")
@@ -47,7 +60,8 @@ private[csv] final case class CsvSettings(
       .create()
       .setDelimiter(delimiter)
       .setQuote(quote.map(Character.valueOf).orNull)
-      .setQuoteMode(quoteMode.map(_.toApache).orNull)
+      // without a quote character, the mode has no effect, except that Apache would write a null as "null" + nullString + "null"
+      .setQuoteMode(quoteMode.filter(_ => quote.isDefined).map(_.toApache).orNull)
       .setEscape(escape.map(Character.valueOf).orNull)
       .setRecordSeparator(recordSeparator)
       .setNullString(nullString.orNull)
