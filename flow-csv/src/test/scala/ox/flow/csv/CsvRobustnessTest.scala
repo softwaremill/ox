@@ -5,10 +5,12 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.*
 
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.{CompletableFuture, CountDownLatch}
+import ox.channels.BufferCapacity
+
+import java.util.concurrent.{CompletableFuture, CountDownLatch, ExecutionException, TimeUnit, TimeoutException}
 import scala.compiletime.testing.typeCheckErrors
-import scala.util.{Success, Try}
+import scala.reflect.ClassTag
+import scala.util.{Failure, Success, Try}
 
 object CsvRobustnessTest:
   case class Box[A](name: String, value: A = "text")
@@ -18,6 +20,7 @@ object CsvRobustnessTest:
 
   class Origin(val text: String):
     case class Nested(a: String, b: String = text)
+    case class NestedGeneric[A](a: A, b: String = text)
     def decodeInside(csv: String): List[Nested] = Flow.fromValues(csv).decodeCsv(CsvFormat.Default.decodeNoHeader[Nested]).runToList()
 end CsvRobustnessTest
 
@@ -25,6 +28,21 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
   import CsvRobustnessTest.*
 
   private def row(cells: String*): RawRow.Plain = RawRow.NonEmpty.of(cells.head, cells.tail*)
+
+  /** Fails the test, rather than hanging it. */
+  private def completesIn5s[T](body: => T): T =
+    val result = CompletableFuture[T]()
+    val run: Runnable = () =>
+      try result.complete(body): Unit
+      catch case e: Throwable => result.completeExceptionally(e): Unit
+    val thread = Thread.ofVirtual().start(run)
+    try result.get(5, TimeUnit.SECONDS)
+    catch
+      case _: TimeoutException =>
+        thread.interrupt()
+        fail("Didn't complete in 5 seconds")
+      case e: ExecutionException => throw e.getCause
+  end completesIn5s
 
   behavior of "parsing"
 
@@ -45,6 +63,21 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
       val seen = List.newBuilder[RawRow.Plain]
       (the[RuntimeException] thrownBy CsvFormat.Default.parseCsv(upstream).runForeach(seen += _)) shouldBe boom
       seen.result() shouldBe List(row("1"), row("2"))
+
+  it should "fail with an InterruptedException thrown by the upstream flow, instead of waiting for more text" in:
+    val upstream = Flow.usingEmit[String]: emit =>
+      emit("x\n")
+      throw InterruptedException("upstream")
+    an[InterruptedException] should be thrownBy completesIn5s(CsvFormat.Default.parseCsv(upstream).runDrain())
+
+  it should "stop early, even if the upstream flow fails when it's interrupted" in:
+    for capacity <- List(0, 16) do
+      val upstream = Flow.usingEmit[String]: emit =>
+        try
+          emit("a\n")
+          CountDownLatch(1).await()
+        finally throw IllegalStateException("cleanup")
+      completesIn5s(CsvFormat.Default.parseCsv(upstream)(using BufferCapacity(capacity)).take(1).runToList()) shouldBe List(row("a"))
 
   it should "stop producing the text when parsing stops early" in:
     CsvFormat.Default.parseCsv(Flow.repeat("1,2\n")).take(3).runToList() shouldBe List.fill(3)(row("1", "2"))
@@ -85,6 +118,23 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
     release.countDown()
     result.get().failed.get shouldBe an[IllegalStateException]
 
+  it should "fail reading the rows from another thread, when it's waiting for more text as the function receiving the header returns" in:
+    val firstRead = CountDownLatch(1)
+    val result = CompletableFuture[Try[List[RawRow.Plain]]]()
+    val upstream = Flow.usingEmit[String]: emit =>
+      emit("header\n1\n")
+      CountDownLatch(1).await() // never releases; interrupted once parsing ends
+    val completed = completesIn5s:
+      CsvFormat.Default.firstLineAsHeader
+        .parseCsv(upstream)
+        .runWithHeader: (_, rows) =>
+          val consumeInAnotherThread: Runnable = () => result.complete(Try(rows.tap(_ => firstRead.countDown()).runToList())): Unit
+          Thread.ofVirtual().start(consumeInAnotherThread)
+          firstRead.await()
+          Thread.sleep(100) // letting the consumer block, waiting for the next record
+    completed shouldBe Some(())
+    result.get(5, TimeUnit.SECONDS).failed.get shouldBe an[IllegalStateException]
+
   it should "propagate an exception thrown by the function receiving the header" in:
     val boom = RuntimeException("boom")
     val e =
@@ -102,6 +152,8 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
     val origin = Origin("B")
     Flow.fromValues("x\n").decodeCsv(CsvFormat.Default.decodeNoHeader[origin.Nested]).runToList() shouldBe List(origin.Nested("x", "B"))
     Origin("C").decodeInside("x\n").map(_.b) shouldBe List("C")
+    val generic = CsvFormat.Default.decodeNoHeader[origin.NestedGeneric[String]]
+    Flow.fromValues("x\n").decodeCsv(generic).runToList() shouldBe List(origin.NestedGeneric("x", "B"))
 
   it should "not derive a decoder for a record type which is a type parameter" in:
     val errors = typeCheckErrors("def generic[R <: RawRow.Nullable](f: CsvFormat[R]) = f.decodeNoHeader[Opt]")
@@ -155,8 +207,48 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
     val text = hash.writeCsv(Flow.fromValues(row("#tag", "a"))).runToList().mkString
     hash.parseCsv(Flow.fromValues(text)).runToList() shouldBe List(row("#tag", "a"))
 
-  it should "never silently change the values in a round trip through the predefined formats" in:
-    val values = List("", " ", "\\N", "NULL", "#x", "a,b", "a\tb", "\"", "\\", "line\nbreak", "x\r\ny")
+  it should "reject unusual whitespace which the format ignores or trims" in:
+    an[CsvEncodeException] should be thrownBy CsvFormat.Tdf.writeCsv(Flow.fromValues(row("\u2003foo"))).runToList()
+    val format = CsvFormat.Default.builder.withoutQuote.withIgnoreSurroundingSpaces(true).build
+    an[CsvEncodeException] should be thrownBy format.writeCsv(Flow.fromValues(row(" foo "))).runToList()
+
+  it should "reject a null string which would be read back differently" in:
+    an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withTrim(true).withNullString(" NULL ").build
+    an[IllegalArgumentException] should be thrownBy CsvFormat.MySql.builder.withNullString("\\").build
+    an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withEscape('\\').withNullString("\\n").build
+    CsvFormat.Default.builder.withEscape('\\').withNullString("\\N").build.settings.nullString shouldBe Some("\\N")
+
+  it should "only accept record separators which are recognised when parsing" in:
+    an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withRecordSeparator("|").build
+    CsvFormat.Default.builder.withRecordSeparator("\n").build.writeCsv(Flow.fromValues(row("a"))).runToList() shouldBe List("a\n")
+
+  it should "write a record starting with the comment marker when every cell is quoted" in:
+    val format = CsvFormat.Default.builder.withCommentMarker('X').withQuoteMode(QuoteMode.All).build
+    val text = format.writeCsv(Flow.fromValues(row("Xray"))).runToList().mkString
+    format.parseCsv(Flow.fromValues(text)).runToList() shouldBe List(row("Xray"))
+
+  /** Every record is either read back unchanged, or rejected with a [[CsvEncodeException]]; some records must be written. */
+  private def assertRoundTrips[Row <: RawRow.Nullable](format: CsvFormat[Row], rows: List[Row]): Unit =
+    var written = 0
+    for r <- rows do
+      Try(format.writeCsv(Flow.fromValues(r)).runToList().mkString) match
+        case Failure(_: CsvEncodeException) => ()
+        case Failure(e)                     => fail(s"Unexpected failure writing $r in $format", e)
+        case Success(text)                  =>
+          written += 1
+          withClue((format, r, text)):
+            Try(format.parseCsv(Flow.fromValues(text)).runToList()) shouldBe Success(List(r))
+    end for
+    withClue(format)(written should be > rows.size / 4): Unit
+  end assertRoundTrips
+
+  private val trickyValues =
+    List("", " ", " foo ", "\u2003x", "\t", "\\N", "NULL", "#x", "Xray", "a,b", "a\tb", "a|b", "\"", "'", "\\", "line\nbreak", "x\r\ny")
+
+  private def rowsOf[Cell >: String <: String | NullT: ClassTag](values: List[Cell]): List[RawRow[Cell]] =
+    values.map(RawRow.NonEmpty.of(_)) ++ (for a <- values; b <- values yield RawRow.NonEmpty.of(a, b))
+
+  it should "never silently change the values in a round trip through formats without a null string" in:
     val d = CsvFormat.Default.builder
     val formats = List(
       CsvFormat.Default,
@@ -169,49 +261,42 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
       CsvFormat.MongoDbTsv,
       d.withTrim(true).build,
       d.withIgnoreSurroundingSpaces(true).build,
+      d.withoutQuote.withIgnoreSurroundingSpaces(true).build,
+      d.withoutQuote.withEscape('\\').withTrim(true).build,
       d.withIgnoreEmptyLines(false).build,
       d.withCommentMarker('#').build,
+      d.withCommentMarker('X').build,
+      d.withCommentMarker('X').withQuoteMode(QuoteMode.All).build,
       d.withQuoteMode(QuoteMode.All).build,
       d.withQuoteMode(QuoteMode.AllNonNull).build,
       d.withQuoteMode(QuoteMode.NonNumeric).build,
       d.withQuoteMode(QuoteMode.Never).withEscape('\\').build,
       d.withoutQuote.withEscape('\\').build,
-      d.withoutQuote.build
+      d.withoutQuote.build,
+      d.withDelimiter('|').withQuote('\'').build,
+      CsvFormat.Tdf.builder.withTrim(true).withIgnoreEmptyLines(false).build
     )
-    for format <- formats do
-      var writtenCount = 0
-      for cells <- values.map(List(_)) ++ (for a <- values; b <- values yield List(a, b)) do
-        val r = row(cells*)
-        val written = Try(format.writeCsv(Flow.fromValues(r)).runToList().mkString)
-        written.foreach: text =>
-          writtenCount += 1
-          withClue((format, cells, text)):
-            Try(format.parseCsv(Flow.fromValues(text)).runToList()) shouldBe Success(List(r))
-      withClue(format)(writtenCount should be > values.size)
-    end for
+    for format <- formats do assertRoundTrips(format, rowsOf(trickyValues))
 
-  it should "never silently change the values in a round trip through the predefined formats with a null string" in:
-    val values: List[String | NullT] = List(NullT, "", " ", "\\N", "NULL", "a,b", "a\tb", "\"", "\\", "line\nbreak")
+  it should "never silently change the values in a round trip through formats with a null string" in:
+    val values: List[String | NullT] = NullT :: trickyValues
+    val d = CsvFormat.Default.builder
     val formats = List(
       CsvFormat.MySql,
       CsvFormat.Oracle,
       CsvFormat.PostgreSqlCsv,
       CsvFormat.PostgreSqlText,
-      CsvFormat.Default.builder.withNullString("").build,
-      CsvFormat.Default.builder.withNullString("NULL").withIgnoreSurroundingSpaces(true).build,
-      CsvFormat.Default.builder.withNullString("").withQuoteMode(QuoteMode.AllNonNull).build
+      d.withNullString("").build,
+      d.withNullString("NULL").withIgnoreSurroundingSpaces(true).build,
+      d.withNullString("NULL").withTrim(true).build,
+      d.withNullString("").withQuoteMode(QuoteMode.AllNonNull).build,
+      d.withNullString("").withQuoteMode(QuoteMode.All).build,
+      d.withNullString("\\N").withEscape('\\').build,
+      d.withNullString("\\N").withoutQuote.withEscape('\\').build,
+      d.withNullString("NULL").withIgnoreEmptyLines(false).build,
+      CsvFormat.MySql.builder.withNullString("NULL").build
     )
-    for format <- formats do
-      var writtenCount = 0
-      for cells <- values.map(List(_)) ++ (for a <- values; b <- values yield List(a, b)) do
-        val r = RawRow.NonEmpty.of[String | NullT](cells.head, cells.tail*)
-        val written = Try(format.writeCsv(Flow.fromValues(r)).runToList().mkString)
-        written.foreach: text =>
-          writtenCount += 1
-          withClue((format, cells, text)):
-            Try(format.parseCsv(Flow.fromValues(text)).runToList()) shouldBe Success(List(r))
-      withClue(format)(writtenCount should be > values.size)
-    end for
+    for format <- formats do assertRoundTrips(format, rowsOf(values))
 
   behavior of "RawRow"
 

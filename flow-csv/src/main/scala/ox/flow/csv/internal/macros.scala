@@ -63,7 +63,10 @@ private[csv] object macros:
     def enclosingClasses: Iterator[Symbol] = Iterator.iterate(Symbol.spliceOwner)(_.owner).takeWhile(!_.isNoSymbol).filter(_.isClassDef)
     if isStatic(companion.owner) then Some(Ref(companion))
     else
-      tpe match
+      val typeConstructor = tpe match
+        case AppliedType(tycon, _) => tycon
+        case other                 => other
+      typeConstructor match
         // e.g. `origin.Nested`, where `origin` is a value
         case TypeRef(prefix: TermRef, _) => Some(Ref.term(prefix).select(companion))
         // e.g. `Nested`, referenced within the class which defines it

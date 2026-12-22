@@ -96,7 +96,7 @@ object CsvFormat:
     def withEscape(escape: Char): Builder[Row] = copy(settings.copy(escape = Some(escape)))
     def withoutEscape: Builder[Row] = copy(settings.copy(escape = None))
 
-    /** The separator written after each record. When parsing, records are always separated by `\n`, `\r\n` or `\r`. */
+    /** The separator written after each record: `\n`, `\r\n` or `\r`. When parsing, all of them are recognised. */
     def withRecordSeparator(separator: String): Builder[Row] = copy(settings.copy(recordSeparator = separator))
 
     /** Lines starting with the marker are skipped when parsing. */

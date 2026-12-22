@@ -43,7 +43,7 @@ private[csv] object apache:
   /** Parses the text, emitting every record, the first one included. */
   def parseRecords(format: CSVFormat, data: Flow[String])(using BufferCapacity): Flow[CSVRecord] =
     Flow.usingEmit: emit =>
-      withRecords(format, data)(_.foreach(emit.apply))
+      withRecords(format, data)((records, _) => records.foreach(emit.apply))
 
   /** Parses the text, emitting at most one element: the first record, along with a flow of the remaining ones.
     *
@@ -55,7 +55,7 @@ private[csv] object apache:
       BufferCapacity
   ): Flow[(CSVRecord, Flow[CSVRecord])] =
     Flow.usingEmit: emit =>
-      withRecords(format, data): records =>
+      withRecords(format, data): (records, abort) =>
         if skipFirst && records.hasNext then records.next().discard
         if records.hasNext then
           val first = records.next()
@@ -76,6 +76,8 @@ private[csv] object apache:
 
           try emit((first, rest))
           finally
+            // a read in progress (e.g. in another thread) holds the lock while waiting for more text: it must be failed first
+            abort(rowsOutOfScope)
             lock.lock()
             try closed = true
             finally lock.unlock()
@@ -124,10 +126,14 @@ private[csv] object apache:
     import settings.*
 
     private val quoted = quote.isDefined
-    // in these modes, every non-null cell is quoted, and a quoted cell is never read as null
-    private val quotesAllStrings = quoted && quoteMode.exists(m => m == QuoteMode.AllNonNull || m == QuoteMode.NonNumeric)
+    // all cells are strings, so in these modes every non-null cell is quoted
+    private val quotesEveryString =
+      quoted && quoteMode.exists(m => m == QuoteMode.All || m == QuoteMode.AllNonNull || m == QuoteMode.NonNumeric)
+    // in these modes, a quoted cell is never read as null
+    private val quotedIsNeverNull = quoted && quoteMode.exists(m => m == QuoteMode.AllNonNull || m == QuoteMode.NonNumeric)
     // otherwise, Apache quotes a non-empty cell only if it contains special characters, or starts with a character up to '#'
-    private val quotesCommentMarker = quotesAllStrings || (quoted && !quoteMode.contains(QuoteMode.Never) && commentMarker.exists(_ <= '#'))
+    private val quotesCommentMarker =
+      quotesEveryString || (quoted && !quoteMode.contains(QuoteMode.Never) && commentMarker.exists(_ <= '#'))
     private val quotesEmptyFirstCell = quoted && !quoteMode.contains(QuoteMode.Never)
     private val canWriteSpecial = quoted || escape.isDefined
 
@@ -145,8 +151,11 @@ private[csv] object apache:
             if quoteMode.contains(QuoteMode.Never) && quote.exists(q => s.contains(q)) then
               fail(i, "the cell contains the quote character, which is written as is, as the format never quotes")
             // Apache trims the cells when writing, too
-            if trim && s.trim != s then fail(i, "the cell has leading or trailing whitespace, which the format trims")
-            if !quotesAllStrings && nullString.contains(if ignoreSurroundingSpaces then s.trim else s) then
+            if trim && CsvSettings.hasSurroundingWhitespace(s) then
+              fail(i, "the cell has leading or trailing whitespace, which the format trims")
+            if ignoreSurroundingSpaces && !quotesEveryString && CsvSettings.hasSurroundingWhitespace(s) then
+              fail(i, "the cell has leading or trailing whitespace, which the format ignores in unquoted cells")
+            if !quotedIsNeverNull && nullString.contains(s) then
               fail(i, "the cell equals the null string, so it would be read back as null")
             if i == 0 && !quotesCommentMarker && commentMarker.exists(m => s.headOption.contains(m)) then
               fail(i, "the record starts with the comment marker, so it would be read back as a comment")
@@ -163,34 +172,52 @@ private[csv] object apache:
     private def fail(column: Int, reason: String): Nothing = throw CsvEncodeException(s"Cannot write column $column: $reason", column, None)
   end WriteCheck
 
-  private def withRecords[U](format: CSVFormat, data: Flow[String])(body: Iterator[CSVRecord] => U)(using BufferCapacity): U =
+  /** Runs `body` with the records parsed from `data`, and a function which aborts parsing: a read in progress, and any further ones, fail
+    * with the given exception.
+    */
+  private def withRecords[U](format: CSVFormat, data: Flow[String])(body: (Iterator[CSVRecord], Throwable => Unit) => U)(using
+      BufferCapacity
+  ): U =
     // the parser runs on the calling thread, as `emit` must be called from it; the text is produced in a fork
     unsupervised:
       val text = BufferCapacity.newChannel[String | UpstreamFailure]
       forkUnsupervised {
         try
           data.runForeach(text.send)
-          text.done()
+          text.doneOrClosed().discard
         catch
-          case e: InterruptedException => throw e
-          case e: Throwable            =>
+          case e: Throwable =>
+            // whatever the failure, the parser must learn that no more text will arrive; once parsing ends, the channel is closed, so
+            // this doesn't block
             text.sendOrClosed(UpstreamFailure(e)).discard
             text.doneOrClosed().discard
+            if e.isInstanceOf[InterruptedException] then throw e
       }.discard
+      // unlike `done`, closing with an error also unblocks the producer, if it's waiting to send
+      val abort: Throwable => Unit = reason => text.errorOrClosed(reason).discard
 
       val parser = adaptExceptions(format.parse(ChannelReader(text)))
       var failure: Throwable = null
       try
         val records = parser.iterator()
-        body(new Iterator[CSVRecord]:
-          def hasNext: Boolean = adaptExceptions(records.hasNext)
-          def next(): CSVRecord = adaptExceptions(records.next()))
+        body(
+          new Iterator[CSVRecord]:
+            def hasNext: Boolean = adaptExceptions(records.hasNext)
+            def next(): CSVRecord = adaptExceptions(records.next())
+          ,
+          abort
+        )
       catch
         case e: Throwable =>
           failure = e
           throw e
-      finally closeSuppressing(parser, failure)
+      finally
+        // before the scope ends, interrupting the producer and waiting for it
+        abort(ParsingEnded)
+        closeSuppressing(parser, failure)
       end try
+
+  private object ParsingEnded extends RuntimeException("Parsing ended", null, false, false)
 
   /** Closes `closeable`, attaching a close failure to `cause` (if any) rather than replacing it. */
   def closeSuppressing(closeable: Closeable, cause: Throwable): Unit =

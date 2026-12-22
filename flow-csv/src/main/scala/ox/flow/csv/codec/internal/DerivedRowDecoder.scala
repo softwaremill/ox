@@ -9,9 +9,9 @@ import scala.compiletime.{constValue, erasedValue, summonFrom, summonInline}
 import scala.deriving.Mirror
 import scala.util.control.NonFatal
 
-/** The inline methods are expanded in the user's code, which only calls the constructor of [[Field]] and [[create]]: these are part of the
-  * binary API. The user's code might be compiled with explicit nulls, while this library isn't (so `X | Null` in the signatures is just
-  * `X`), hence optional values are passed as `Option`s.
+/** The inline methods are expanded in the user's code, which only calls the constructor of [[Field]], [[create]], and [[Impl.positional]]
+  * or [[Impl.byHeader]]: these are part of the binary API. The user's code might be compiled with explicit nulls, while this library isn't
+  * (so `X | Null` in the signatures is just `X`), hence optional values are passed as `Option`s.
   */
 @publicInBinary
 private[csv] object DerivedRowDecoder:
