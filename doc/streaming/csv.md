@@ -53,11 +53,9 @@ string, and so on. There are predefined formats, matching those of Apache Common
 `Tdf` (tab-separated), `InformixUnload`, `InformixUnloadCsv`, `MongoDbCsv`, `MongoDbTsv`, `MySql`, `Oracle`,
 `PostgreSqlCsv` and `PostgreSqlText`.
 
-A format can be customised using its builder. Invalid combinations of settings throw an `IllegalArgumentException` when
-the format is built. These include a delimiter which is the same as the quote character, and settings under which some
-values would be read back differently than written, such as an escape character together with a special character
-which is one of `r`, `n`, `t`, `b` or `f` (escaped, these are read as control characters). The delimiter is a single character;
-the record separator is only used when writing, as `\n`, `\r\n` and `\r` are all recognised when parsing:
+A format can be customised using its builder. Inconsistent settings, such as a delimiter which is the same as the quote
+character, throw an `IllegalArgumentException` when the format is built. The record separator is only used when writing,
+as `\n`, `\r\n` and `\r` are all recognised when parsing:
 
 ```scala mdoc:compile-only
 import ox.flow.csv.*
@@ -96,8 +94,7 @@ val columnsAndCount: Option[(List[String], Int)] =
 ```
 
 The records are read from the same parser as the header, so the flow passed to that function can be run only once, and
-only until the function returns (also when it's run in another thread). Otherwise, it fails with an
-`IllegalStateException`. Decoded values can be combined with the
+only within that function. Otherwise, it fails with an `IllegalStateException`. Decoded values can be combined with the
 header in the same way, using `decodeHeaderAware[T].keepInputHeader`.
 
 ## Null cells
@@ -129,12 +126,8 @@ Fallbacks for basic types (empty strings, zeros and `false`) can be imported usi
 ## Missing cells
 
 A record might have fewer cells than there are fields, or the header might not name a field. The value of such a field
-is, in this order:
-
-1. the default value of the field, if it has one (and, for generic case classes, its type conforms to the field's
-   type);
-2. the value of a `MissingDataFallback` for its type, if one is in scope (for `Option`s, it's `None`);
-3. otherwise, decoding the record fails.
+is provided by a `MissingDataFallback` for its type, if one is in scope (for `Option`s, it's `None`). Otherwise,
+decoding the record fails. Default values of the case class's fields are not used.
 
 Fallbacks for basic types can be imported using `import ox.flow.csv.codec.default.missingDataFallback.given`, or
 together with the null fallbacks using `import ox.flow.csv.codec.default.all.given`.
@@ -161,6 +154,9 @@ Flow
 Text which isn't valid CSV in the given format, e.g. a quoted cell which is never closed, always fails the flow with a
 `MalformedCsvException`, as parsing can't continue past it.
 
+A failure of the flow providing the text is propagated unchanged. As the text is read ahead, up to the `BufferCapacity`
+in scope, the last records preceding such a failure might not be emitted.
+
 ## Encoding
 
 `encodeCsv` writes values as CSV text, one string per record. To write a header first, use `withCsvFieldHeader` (the
@@ -183,9 +179,8 @@ Cells are quoted when needed, which can be changed using the builder's `withQuot
 string, so values with `Option` fields can only be written in formats which define one. Raw records can be written using
 `format.writeCsv`.
 
-A record which would be read back differently fails the flow with a `CsvEncodeException`, rather than being written.
-For example, in the `MySql` format a string equal to the null string `\N` can't be told apart from a null, and in a
-format with neither a quote nor an escape character, a cell can't contain the delimiter.
+A string which equals the null string (e.g. `\N` in the `MySql` format) fails the flow with a `CsvEncodeException`, as it
+would be read back as a null. Formats which trim cells, such as `Oracle`, don't preserve leading and trailing whitespace.
 
 ## Custom codecs
 

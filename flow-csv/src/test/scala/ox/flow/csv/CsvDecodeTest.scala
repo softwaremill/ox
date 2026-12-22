@@ -7,9 +7,8 @@ import ox.flow.csv.codec.*
 
 object CsvDecodeTest:
   case class Person(name: String, age: Int)
-  case class WithDefault(name: String, age: Int = 18)
   case class WithOption(name: String, age: Option[Int])
-  case class Generic[A](value: A, list: List[A] = Nil)
+  case class Generic[A](value: A, list: List[A])
   case class Point(x: Int, y: Int)
 
   case class Email(value: String)
@@ -48,21 +47,12 @@ class CsvDecodeTest extends AnyFlatSpec with Matchers:
     decode[WithOption]("a,1\n") shouldBe List(WithOption("a", Some(1)))
     decode[Contact]("a,a@b.c\n") shouldBe List(Contact("a", Email("a@b.c")))
 
-  it should "use default values for missing cells" in:
-    decode[WithDefault]("alice\n") shouldBe List(WithDefault("alice", 18))
-    decode[WithDefault]("alice,20\n") shouldBe List(WithDefault("alice", 20))
-
-  it should "use default values of generic case classes" in:
-    decode[Generic[Int]]("1\n") shouldBe List(Generic(1, Nil))
+  it should "decode generic case classes" in:
     decode[Generic[Int]]("1,2|3\n") shouldBe List(Generic(1, List(2, 3)))
 
   it should "use a MissingDataFallback for missing cells, when in scope" in:
     import ox.flow.csv.codec.default.missingDataFallback.given
     decode[Person]("alice\n") shouldBe List(Person("alice", 0))
-
-  it should "prefer the default value over a MissingDataFallback" in:
-    import ox.flow.csv.codec.default.missingDataFallback.given
-    decode[WithDefault]("alice\n") shouldBe List(WithDefault("alice", 18))
 
   it should "use a None for a missing Option cell" in:
     decode[WithOption]("alice\n") shouldBe List(WithOption("alice", None))
@@ -104,10 +94,11 @@ class CsvDecodeTest extends AnyFlatSpec with Matchers:
     e.fieldFailures shouldBe Nil
     e.getCause shouldBe boom
 
-  it should "report a failing fallback" in:
+  it should "report a failing fallback as the cause" in:
     given MissingDataFallback[Int] = MissingDataFallback(throw IllegalStateException("no"))
     val e = the[CsvDecodeException] thrownBy decode[Person]("alice\n")
-    e.fieldFailures.head shouldBe a[FieldFailure.FallbackFailed]
+    e.recordNumber shouldBe 1
+    e.getCause shouldBe an[IllegalStateException]
 
   it should "be returned as values with attempt, continuing with the next records" in:
     val result = attempt[Person]("alice,30\nbob,x\ncarol,50\n")

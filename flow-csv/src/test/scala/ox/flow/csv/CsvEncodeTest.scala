@@ -8,7 +8,6 @@ import ox.flow.csv.codec.*
 object CsvEncodeTest:
   case class Person(name: String, age: Int)
   case class Note(id: Int, text: Option[String])
-  case class Nothing0()
 
   case class Secret(value: String)
   object Secret:
@@ -42,10 +41,6 @@ class CsvEncodeTest extends AnyFlatSpec with Matchers:
   it should "encode a plain header in a format with a null string" in:
     Flow.fromValues(Note(1, None)).withCsvFieldHeader.encodeCsv(CsvFormat.MySql.firstLineAsHeader).runToList().mkString shouldBe
       "id\ttext\n1\t\\N\n"
-
-  it should "reject a case class without fields, as it can't be read back" in:
-    val e = the[CsvEncodeException] thrownBy Flow.fromValues(Nothing0()).encodeCsv(CsvFormat.Default).runToList()
-    e.column shouldBe -1
 
   it should "use the builder's settings" in:
     val format = CsvFormat.Default.builder.withDelimiter(';').withRecordSeparator("\n").withQuoteMode(QuoteMode.All).build
@@ -102,8 +97,4 @@ class CsvEncodeTest extends AnyFlatSpec with Matchers:
       import ox.flow.csv.codec.default.nullFallback.given
       val text = Flow.fromIterable(notes).encodeCsv(format).runToList().mkString
       Flow.fromValues(text).decodeCsv(format.decodeNoHeader[Note]).runToList() shouldBe notes
-
-  it should "classify the predefined formats by their null string" in:
-    plainFormats.foreach((name, format) => withClue(name)(format.settings.nullString shouldBe None))
-    nullableFormats.foreach((name, format) => withClue(name)(format.settings.nullString shouldBe defined))
 end CsvEncodeTest

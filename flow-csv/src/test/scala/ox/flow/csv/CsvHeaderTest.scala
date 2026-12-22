@@ -7,7 +7,7 @@ import ox.flow.csv.codec.*
 
 object CsvHeaderTest:
   case class Person(name: String, age: Int)
-  case class WithDefault(name: String, city: String = "unknown")
+  case class WithOption(name: String, city: Option[String])
 
 class CsvHeaderTest extends AnyFlatSpec with Matchers:
   import CsvHeaderTest.*
@@ -21,11 +21,10 @@ class CsvHeaderTest extends AnyFlatSpec with Matchers:
     val text = "extra,age,name\nx,30,alice\ny,40,bob\n"
     Flow.fromValues(text).decodeCsv(headed.decodeHeaderAware[Person]).runToList() shouldBe List(Person("alice", 30), Person("bob", 40))
 
-  it should "use default values for columns missing from the header" in:
-    Flow.fromValues("name\nalice\n").decodeCsv(headed.decodeHeaderAware[WithDefault]).runToList() shouldBe
-      List(WithDefault("alice", "unknown"))
+  it should "use a MissingDataFallback for columns missing from the header" in:
+    Flow.fromValues("name\nalice\n").decodeCsv(headed.decodeHeaderAware[WithOption]).runToList() shouldBe List(WithOption("alice", None))
 
-  it should "fail for a column missing from the header without a default" in:
+  it should "fail for a column missing from the header without a fallback" in:
     val e = the[CsvDecodeException] thrownBy Flow.fromValues("name\nalice\n").decodeCsv(headed.decodeHeaderAware[Person]).runToList()
     e.recordNumber shouldBe 2
     e.fieldFailures shouldBe List(FieldFailure.MissingValue("age", -1))
@@ -89,6 +88,6 @@ class CsvHeaderTest extends AnyFlatSpec with Matchers:
     val leaked = headed.parseCsv(Flow.fromValues("a\n1\n")).runWithHeader((_, rows) => rows).get
     an[IllegalStateException] should be thrownBy leaked.runToList()
 
-  it should "close the parser when the rows aren't run" in:
+  it should "complete when the rows aren't run" in:
     headed.parseCsv(Flow.fromValues("a\n1\n")).runWithHeader((header, _) => header) shouldBe Some(row("a"))
 end CsvHeaderTest

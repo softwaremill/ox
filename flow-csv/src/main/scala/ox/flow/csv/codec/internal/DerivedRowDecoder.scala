@@ -2,7 +2,6 @@ package ox.flow.csv.codec.internal
 
 import ox.flow.csv.{CsvDecodeException, FieldFailure}
 import ox.flow.csv.codec.*
-import ox.flow.csv.internal.macros
 
 import scala.annotation.publicInBinary
 import scala.compiletime.{constValue, erasedValue, summonFrom, summonInline}
@@ -19,7 +18,7 @@ private[csv] object DerivedRowDecoder:
   /** @param nullFallback
     *   `None` if the record can't contain [[NullT]] cells
     * @param missingFallback
-    *   `None` if the field has neither a default value, nor a [[MissingDataFallback]]
+    *   `None` if there's no [[MissingDataFallback]] for the field's type
     */
   final class Field(
       val name: String,
@@ -51,19 +50,15 @@ private[csv] object DerivedRowDecoder:
       while i < fields.length do
         val field = fields(i)
         val column = columns(i)
-        def fallback(value: => Any): Unit =
-          try values(i) = value
-          catch case NonFatal(e) => failures = FieldFailure.FallbackFailed(field.name, column, e) :: failures
-
         if column < 0 || column >= cells.length then
           field.missingFallback match
-            case Some(f) => fallback(f.missingFallback)
+            case Some(f) => values(i) = f.missingFallback
             case None    => failures = FieldFailure.MissingValue(field.name, column) :: failures
         else
           cells(column) match
             case NullT =>
               field.nullFallback match
-                case Some(f) => fallback(f.nullFallback)
+                case Some(f) => values(i) = f.nullFallback
                 // derived for RawRow.Plain records, but given a RawRow.Nullable one
                 case None => throw IllegalStateException(s"Unexpected null cell for field ${field.name}")
             case cell: String =>
@@ -76,34 +71,24 @@ private[csv] object DerivedRowDecoder:
       if failures.isEmpty then mirror.fromProduct(Tuple.fromArray(values))
       else
         val inOrder = failures.reverse
-        val cause = inOrder.collectFirst {
-          case f: FieldFailure.InvalidValue   => f.cause
-          case f: FieldFailure.FallbackFailed => f.cause
-        }
+        val cause = inOrder.collectFirst { case f: FieldFailure.InvalidValue => f.cause }
         throw CsvDecodeException(-1, cells, inOrder, cause.orNull)
       end if
     end decode
   end Impl
 
   inline def derive[T](inline nullable: Boolean)(using m: Mirror.ProductOf[T]): Impl[T] =
-    create(fields[m.MirroredElemTypes, m.MirroredElemLabels](nullable, macros.defaultValues[T], 0), m)
+    create(fields[m.MirroredElemTypes, m.MirroredElemLabels](nullable), m)
 
-  private[csv] inline def fields[Types <: Tuple, Labels <: Tuple](
-      inline nullable: Boolean,
-      defaults: Map[Int, () => Any],
-      i: Int
-  ): List[Field] =
+  private[csv] inline def fields[Types <: Tuple, Labels <: Tuple](inline nullable: Boolean): List[Field] =
     inline erasedValue[Types] match
       case _: EmptyTuple => Nil
       case _: (h *: t)   =>
         inline erasedValue[Labels] match
           case _: (l *: lt) =>
             val nullFallback: Option[NullFallback[Any]] = inline if nullable then Some(summonInline[NullFallback[h]]) else None
-            val missingFallback: Option[MissingDataFallback[Any]] = defaults.get(i) match
-              case Some(default) => Some(MissingDataFallback(default()))
-              case None          => optionalMissingFallback[h]
-            Field(constValue[l].asInstanceOf[String], summonInline[Decoder[h]], nullFallback, missingFallback) ::
-              fields[t, lt](nullable, defaults, i + 1)
+            Field(constValue[l].asInstanceOf[String], summonInline[Decoder[h]], nullFallback, optionalMissingFallback[h]) ::
+              fields[t, lt](nullable)
 
   private[csv] inline def optionalMissingFallback[H]: Option[MissingDataFallback[Any]] = summonFrom:
     case fallback: MissingDataFallback[H] => Some(fallback)

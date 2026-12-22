@@ -5,6 +5,8 @@ import org.scalatest.matchers.should.Matchers
 import ox.flow.Flow
 import ox.flow.csv.codec.RawRow
 
+import java.util.concurrent.CountDownLatch
+
 class CsvParseTest extends AnyFlatSpec with Matchers:
   private def row(cells: String*): RawRow.Plain = RawRow.NonEmpty.of(cells.head, cells.tail*)
 
@@ -47,7 +49,9 @@ class CsvParseTest extends AnyFlatSpec with Matchers:
     e shouldBe boom
 
   it should "parse lazily, producing records before the input ends" in:
-    val upstream = Flow.fromValues("1\n", "2\n").concat(Flow.failed[String](RuntimeException("never reached")))
+    val upstream = Flow.usingEmit[String]: emit =>
+      emit("1\n2\n")
+      CountDownLatch(1).await() // never releases; interrupted once parsing ends
     CsvFormat.Default.parseCsv(upstream).take(1).runToList() shouldBe List(row("1"))
 
   behavior of "predefined formats"

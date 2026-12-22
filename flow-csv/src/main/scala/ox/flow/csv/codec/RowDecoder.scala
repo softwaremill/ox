@@ -7,8 +7,7 @@ import scala.deriving.Mirror
   *
   * Derived for case classes (with a single parameter list), for records of type [[RawRow.Plain]] and [[RawRow.Nullable]]: the n-th cell is
   * decoded into the n-th field, and surplus cells are ignored. Each field needs a [[Decoder]]; for [[RawRow.Nullable]] records, also a
-  * [[NullFallback]]. A field without a cell gets its default value, or the value of a [[MissingDataFallback]] if one is in scope; otherwise
-  * decoding fails.
+  * [[NullFallback]]. A field without a cell gets the value of a [[MissingDataFallback]] if one is in scope; otherwise decoding fails.
   */
 // Row is invariant, as it determines whether null cells must be handled
 @implicitNotFound(

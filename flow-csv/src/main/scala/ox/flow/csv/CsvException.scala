@@ -52,20 +52,16 @@ object FieldFailure:
   final case class InvalidValue(field: String, column: Int, value: String, cause: Throwable) extends FieldFailure:
     def message: String = s"invalid value '$value' of $where: ${cause.getMessage}"
 
-  /** There's no cell for the field, and no default value or [[ox.flow.csv.codec.MissingDataFallback]] for its type. */
+  /** There's no cell for the field, and no [[ox.flow.csv.codec.MissingDataFallback]] for its type. */
   final case class MissingValue(field: String, column: Int) extends FieldFailure:
     def message: String = s"missing value of $where"
-
-  /** A [[ox.flow.csv.codec.NullFallback]] or a [[ox.flow.csv.codec.MissingDataFallback]] threw an exception. */
-  final case class FallbackFailed(field: String, column: Int, cause: Throwable) extends FieldFailure:
-    def message: String = s"fallback of $where failed: ${cause.getMessage}"
 end FieldFailure
 
-/** A value couldn't be written as CSV: either an [[ox.flow.csv.codec.Encoder]] threw an exception, or the record would be read back
-  * differently (e.g. a cell equals the null string).
+/** A value couldn't be written as CSV: either an [[ox.flow.csv.codec.Encoder]] threw an exception, or a cell equals the format's null
+  * string.
   *
   * @param column
-  *   The 0-based index of the cell, or -1 if the whole record is at fault.
+  *   The 0-based index of the cell.
   * @param field
   *   The name of the field being encoded, if the failure occurred in a derived [[ox.flow.csv.codec.RowEncoder]].
   */
