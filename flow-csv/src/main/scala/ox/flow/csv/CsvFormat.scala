@@ -22,8 +22,8 @@ final class CsvFormat[Row <: RawRow.Nullable] private[csv] (apacheFormat: CSVFor
 
   /** Writes the records as CSV text, one string per record (including the record separator).
     *
-    * A record which would be read back as something else fails the flow with a [[CsvEncodeException]]: when a string equals the null
-    * string, or when the whole record would be skipped, as an empty line or a comment.
+    * A record which would be read back as something else fails the flow with a [[CsvEncodeException]]: when a string would be read as null,
+    * or when the whole record would be skipped, as an empty line or a comment.
     */
   def writeCsv(rows: Flow[Row]): Flow[String] = rows.map(apache.write(apacheFormat, _))
 

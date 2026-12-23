@@ -202,8 +202,8 @@ Cells are quoted when needed, which can be changed using the builder's `withQuot
 string, so values with `Option` fields can only be written in formats which define one. Raw records can be written using
 `format.writeCsv`.
 
-A string which equals the null string (e.g. `\N` in the `MySql` format) fails the flow with a `CsvEncodeException`, as it
-would be read back as a null. So does a record which would be skipped when read back, as an empty line or a comment.
+A string which would be read back as a null (e.g. `\N` in the `MySql` format) fails the flow with a `CsvEncodeException`.
+So does a record which would be skipped when read back, as an empty line or a comment.
 Formats which trim cells, such as `Oracle`, don't preserve leading and trailing whitespace.
 
 ## Custom codecs
