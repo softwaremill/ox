@@ -110,7 +110,7 @@ def scheduledWithErrorMode[E, F[_], T](em: ErrorMode[E, F])(config: ScheduledCon
           val remaining = nextDelay.toNanos - elapsed
           remaining.nanos
         case SleepMode.EndToStart => nextDelay
-      if delay.toMillis > 0 then sleep(delay)
+      if delay.toNanos > 0 then sleep(delay)
     end sleepIfNeeded
 
     val startTimestamp = System.nanoTime()

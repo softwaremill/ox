@@ -91,4 +91,11 @@ class FixedRateRepeatTest extends AnyFlatSpec with Matchers with EitherValues wi
     elapsedTime.toMillis should be < 4 * interval.toMillis
     ex.getMessage shouldBe "boom"
     counter shouldBe 4
+
+  it should "wait for intervals shorter than a millisecond" in:
+    // when
+    val (_, elapsedTime) = measure(repeat(Schedule.fixedInterval(500.micros).maxAttempts(11))(()))
+
+    // then
+    elapsedTime.toMillis should be >= 5L
 end FixedRateRepeatTest

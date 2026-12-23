@@ -1,0 +1,5 @@
+id,customer,comment,quantity,price,discount
+1,Zażółć Gęślą,plain text,2,19.99,5
+2,"Kowalski, Jan","said ""hello""",1,100.00,
+3,Łukasz,"first line
+second line",10,0.50,15

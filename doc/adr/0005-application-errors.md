@@ -17,7 +17,7 @@ Some design limitations include:
 * we want normal scopes to remain unchanged
 * methods requiring a concurrency scope (that is, `using Ox`) should be callable from the new scope
 * all forks that might report application errors, must be constrained to return the same type of application errors
-* computation combinators, such as `par`, should have a single implmentation both when using application errors and
+* computation combinators, such as `par`, should have a single implementation both when using application errors and
   exceptions only
 
 Taking this into account, we separate the `Ox` capability, which allows starting forks, and `OxError`, which 

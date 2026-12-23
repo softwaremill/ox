@@ -9,45 +9,40 @@ permissions:
   contents: write        # release-drafter, auto-merge requirement
   pull-requests: write   # labeler, auto-merge requirement    
 jobs:
+  # downloads new dependencies once for all jobs
+  prefetch-deps:
+    uses: softwaremill/github-actions-workflows/.github/workflows/prefetch-deps.yml@main
+    with:
+      java-version: '21'
+      java-opts: '-Xms4g -Xmx4g'
+
   ci:
-    runs-on: ubuntu-24.04
+    needs: [prefetch-deps]
     strategy:
       fail-fast: false
       matrix:
         java: [ "21", "25" ]
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-    - name: Set up JDK
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: ${{ matrix.java }}
-        cache: 'sbt'
-    - uses: sbt/setup-sbt@ce95da69b39609ea153bad087708da5f37366897 # v1, specifically v1.5.10
-    - name: Check formatting
-      run: sbt -v scalafmtCheckAll
-    - name: Compile
-      run: sbt -v compile
-    - name: Compile documentation
-      run: sbt -v compileDocumentation
-    - name: Test
-      run: sbt -v testFull
-    - uses: actions/upload-artifact@v4  # upload test results
-      if: success() || failure()        # run this step even if previous step failed
-      with:
-        name: 'tests-results-java-${{ matrix.java }}'
-        path: '**/test-reports/TEST*.xml'
+    uses: softwaremill/github-actions-workflows/.github/workflows/build-scala-deps-cache.yml@main
+    with:
+      java-version: ${{ matrix.java }}
+      java-opts: '-Xms4g -Xmx4g'
+      compile-documentation: true
 
   # identify binary incompatibilities (check build.sbt for details)
   mima:
-    uses: softwaremill/github-actions-workflows/.github/workflows/mima.yml@main
+    needs: [prefetch-deps]
+    uses: softwaremill/github-actions-workflows/.github/workflows/mima-deps-cache.yml@main
     with:
       java-version: '21'
-      java-opts: '-Xms4g -Xmx4g' # SBT_JAVA_OPTS env parameter adapted for JVM
+      java-opts: '-Xms4g -Xmx4g'
+
+  save-deps-cache:
+    needs: [ci, mima]
+    if: ${{ !cancelled() }}
+    uses: softwaremill/github-actions-workflows/.github/workflows/save-deps-cache.yml@main
 
   publish:
-    uses: softwaremill/github-actions-workflows/.github/workflows/publish-release.yml@main
+    uses: softwaremill/github-actions-workflows/.github/workflows/publish-release-deps-cache.yml@main
     needs: [ci]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v'))
     secrets: inherit
@@ -65,4 +60,14 @@ jobs:
     if: github.event.pull_request.user.login == 'softwaremill-ci'
     needs: [ ci, label, mima ]
     uses: softwaremill/github-actions-workflows/.github/workflows/auto-merge.yml@main
-    secrets: inherit
+    secrets:
+      # merges with the default GITHUB_TOKEN don't trigger the master build, which saves the dependencies cache
+      github-token: ${{ secrets.SOFTWAREMILL_CI_PR_TOKEN }}
+
+  auto-merge-dependabot:
+    # only for PRs by dependabot[bot], which labels them itself
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    needs: [ ci, mima ]
+    uses: softwaremill/github-actions-workflows/.github/workflows/auto-merge.yml@main
+    secrets:
+      github-token: ${{ secrets.SOFTWAREMILL_CI_PR_TOKEN }}

@@ -112,11 +112,13 @@ class ChannelTest extends AnyFlatSpec with Matchers with Eventually:
         val result = new ConcurrentLinkedQueue[Int | ChannelClosed]()
 
         forkUnsupervised {
-          var loop = true
-          while loop do
-            val r = selectOrClosed(cs.map(_.receiveClause))
-            result.add(r.map(_.value))
-            loop = r != ChannelClosed.Done
+          // selectOrClosed returns Done as soon as any channel is done, so only select from the channels which still have values
+          var open = cs
+          while open.nonEmpty do
+            selectOrClosed(open.map(_.receiveClause)) match
+              case ChannelClosed.Done => open = open.filterNot(_.isClosedForReceive)
+              case r                  => result.add(r.map(_.value))
+          result.add(ChannelClosed.Done)
         }.discard
 
         eventually {

@@ -29,13 +29,14 @@ case class Schedule(intervals: () => LazyList[FiniteDuration], initialDelay: Opt
     */
   def maxRetries(retries: Int): Schedule = maxAttempts(retries + 1)
 
-  /** Caps the total delay (cumulative time between attempts) to the given maximum. The resulting schedule might still be infinite, if the
-    * intervals are originally 0.
+  /** Caps the total delay (cumulative time between attempts) to the given maximum: an interval is included only if the total delay,
+    * including it, stays within `upTo`. The resulting schedule might still be infinite, if the intervals are originally 0.
     */
   def maxCumulativeDelay(upTo: FiniteDuration): Schedule = copy(intervals = () =>
     val d = intervals()
     d
       .scanLeft(0.seconds)((cumulative, next) => cumulative + next)
+      .drop(1)
       .zip(d)
       .takeWhile(_._1 <= upTo)
       .map(_._2))
@@ -56,10 +57,10 @@ case class Schedule(intervals: () => LazyList[FiniteDuration], initialDelay: Opt
     () =>
       intervals().map: d =>
         j match
-          case Jitter.Full  => Random.between(0, d.toMillis).millis
+          case Jitter.Full  => Schedule.randomBelow(d)
           case Jitter.Equal =>
-            val base = d.toMillis
-            (base / 2 + Random.between(0, base / 2)).millis
+            val half = (d.toNanos / 2).nanos
+            half + Schedule.randomBelow(half)
   )
 
   /** Modifies the schedule so that operations are only run after the initial given delay. Later, the intervals specified by the schedule
@@ -108,14 +109,12 @@ object Schedule:
     *   <a href="https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/">AWS Architecture Blog article on jitter</a>
     */
   def decorrelatedJitter(min: FiniteDuration): Schedule = Schedule(() =>
-    val minAsMillis = min.toMillis
+    // previous is capped (see capIntervalToMax), so three times it still fits in a Long of nanoseconds
+    def loop(previous: FiniteDuration): LazyList[FiniteDuration] =
+      val nextDuration = capIntervalToMax(min + randomBelow(previous * 3 - min))
+      nextDuration #:: loop(nextDuration)
 
-    def loop(previous: Long): LazyList[FiniteDuration] =
-      val next = Random.between(minAsMillis, previous * 3)
-      val nextDuration = capIntervalToMax(next.millis)
-      nextDuration #:: loop(nextDuration.toMillis)
-
-    loop(minAsMillis)
+    loop(capIntervalToMax(min))
   )
 
   /** An infinite computed schedule. Each interval is computed using the previously returned state (starting with the initial state). */
@@ -132,4 +131,7 @@ object Schedule:
   /* Caps the given interval to a maximum, to avoid exceptions when trying to represent too large intervals; these are most likely capped
   by subsequent schedule transformations anyway - at least, they should be for the schedule to make sense. */
   private def capIntervalToMax(i: FiniteDuration): FiniteDuration = if i > intervalCap then intervalCap else i
+
+  /* A random duration from zero up to, but not including, `d`, to the nanosecond; zero if there is no range to pick from. */
+  private def randomBelow(d: FiniteDuration): FiniteDuration = if d.toNanos <= 0 then Duration.Zero else Random.nextLong(d.toNanos).nanos
 end Schedule
