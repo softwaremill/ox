@@ -66,5 +66,5 @@ class CsvNullTest extends AnyFlatSpec with Matchers:
 
   it should "not compile encoding an Option, explaining why" in:
     val errors = typeCheckErrors("Flow.fromValues(Person(\"a\", None)).encodeCsv(CsvFormat.Default)")
-    errors.map(_.message).mkString should include("no null string")
+    errors.map(_.message).mkString should include("can only be written using a format with a null string")
 end CsvNullTest

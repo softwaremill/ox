@@ -36,7 +36,7 @@ object RawRow:
 
     @publicInBinary private[csv] def unsafe[Cell <: String | NullT](cells: IArray[Cell]): NonEmpty[Cell] = new NonEmpty(cells)
 
-  /** A record with no cells. Written as an empty line. */
+  /** A record with no cells. Written as an empty line, which fails in formats which ignore empty lines. */
   // RawRow[String] rather than RawRow[Nothing], as the cells must be a String[] (also a valid array of `String | NullT`, which erases to
   // `Serializable`), while an array of `Nothing` isn't
   case object Empty extends RawRow[String]:

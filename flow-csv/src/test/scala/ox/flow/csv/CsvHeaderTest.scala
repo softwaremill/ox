@@ -46,8 +46,8 @@ class CsvHeaderTest extends AnyFlatSpec with Matchers:
     val result = Flow.fromValues("name,age\nalice,x\nbob,40\n").decodeCsv(headed.decodeHeaderAware[Person].attempt).runToList()
     result.map(_.left.map(_.recordNumber)) shouldBe List(Left(2), Right(Person("bob", 40)))
 
-  it should "decode by position with HeaderDecoder.positional" in:
-    given HeaderDecoder[RawRow.Plain, Person] = HeaderDecoder.positional(summon[RowDecoder[RawRow.Plain, Person]])
+  it should "decode by position, using a custom HeaderDecoder" in:
+    given HeaderDecoder[RawRow.Plain, Person] = _ => summon[RowDecoder[RawRow.Plain, Person]]
     Flow.fromValues("whatever,columns\nalice,30\n").decodeCsv(headed.decodeHeaderAware[Person]).runToList() shouldBe
       List(Person("alice", 30))
 

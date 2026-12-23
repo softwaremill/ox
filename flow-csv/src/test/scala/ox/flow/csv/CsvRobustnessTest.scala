@@ -141,10 +141,37 @@ class CsvRobustnessTest extends AnyFlatSpec with Matchers:
         e.column shouldBe 1
     end for
     assertRoundTrips(CsvFormat.PostgreSqlCsv, List("", NullT))
+    // trimmed when read back
+    a[CsvEncodeException] should be thrownBy CsvFormat.Oracle.writeCsv(Flow.fromValues(row(" \\N "))).runToList()
+
+  it should "reject a record which would be skipped when read back" in:
+    def write[R <: RawRow.Nullable](format: CsvFormat[R], row: R) = format.writeCsv(Flow.fromValues(row)).runToList().mkString
+    a[CsvEncodeException] should be thrownBy write(CsvFormat.Default.builder.withCommentMarker(';').build, row(";x", "y"))
+    a[CsvEncodeException] should be thrownBy write(
+      CsvFormat.Default.builder.withNullString("").build,
+      RawRow.NonEmpty.of[String | NullT](NullT)
+    )
+    a[CsvEncodeException] should be thrownBy write(CsvFormat.Default, RawRow.Empty)
+    // quoted, or empty lines are records
+    write(CsvFormat.Default, row("")) shouldBe "\"\"\r\n"
+    write(CsvFormat.PostgreSqlCsv, RawRow.NonEmpty.of[String | NullT](NullT)) shouldBe "\n"
+
+  it should "write a null using the final quote, regardless of the order of the builder's calls" in:
+    val row = RawRow.NonEmpty.of[String | NullT]("a", NullT)
+    for format <- List(
+        CsvFormat.Default.builder.withNullString("NULL").withQuote('\'').withQuoteMode(QuoteMode.All).build,
+        CsvFormat.MySql.builder.withQuote('"').withQuoteMode(QuoteMode.All).build
+      )
+    do
+      val text = format.writeCsv(Flow.fromValues(row)).runToList().mkString
+      withClue(text)(format.parseCsv(Flow.fromValues(text)).runToList() shouldBe List(row))
+    end for
 
   it should "reject settings which would corrupt the written text" in:
     an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withRecordSeparator("|").build
     an[IllegalArgumentException] should be thrownBy CsvFormat.MySql.builder.withQuoteMode(QuoteMode.All).build
+    an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withNullString("N,A").build
+    an[IllegalArgumentException] should be thrownBy CsvFormat.Default.builder.withNullString("N\nA").build
 
   private val trickyValues =
     List("", "\\N", "NULL", "#x", "a,b", "a\tb", "a|b", "\"", "'", "\\", "\\n", "line\nbreak", "x\r\ny", "ąę")

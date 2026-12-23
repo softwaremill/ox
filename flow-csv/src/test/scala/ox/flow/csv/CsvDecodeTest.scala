@@ -36,16 +36,17 @@ class CsvDecodeTest extends AnyFlatSpec with Matchers:
   it should "decode records by position" in:
     decode[Person]("alice,30\nbob,40\n") shouldBe List(Person("alice", 30), Person("bob", 40))
 
-  it should "decode lines" in:
-    Flow.fromValues("alice,30", "bob,40").decodeCsvLines(CsvFormat.Default.decodeNoHeader[Person]).runToList() shouldBe
-      List(Person("alice", 30), Person("bob", 40))
-
   it should "ignore surplus cells" in:
     decode[Person]("alice,30,extra\n") shouldBe List(Person("alice", 30))
 
   it should "decode Options and custom types" in:
     decode[WithOption]("a,1\n") shouldBe List(WithOption("a", Some(1)))
     decode[Contact]("a,a@b.c\n") shouldBe List(Contact("a", Email("a@b.c")))
+
+  it should "read an empty cell as None using a local Decoder" in:
+    given Decoder[Option[Int]] = cell => if cell.isEmpty then None else Some(cell.toInt)
+    decode[WithOption]("a,\nb,1\n") shouldBe List(WithOption("a", None), WithOption("b", Some(1)))
+    attempt[WithOption]("a,x\n").map(_.isLeft) shouldBe List(true)
 
   it should "decode generic case classes" in:
     decode[Generic[Int]]("1,2|3\n") shouldBe List(Generic(1, List(2, 3)))

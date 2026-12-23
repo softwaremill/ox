@@ -57,11 +57,11 @@ object FieldFailure:
     def message: String = s"missing value of $where"
 end FieldFailure
 
-/** A value couldn't be written as CSV: either an [[ox.flow.csv.codec.Encoder]] threw an exception, or a cell equals the format's null
-  * string.
+/** A value couldn't be written as CSV: either an [[ox.flow.csv.codec.Encoder]] threw an exception, or the record would be read back as
+  * something else, see [[CsvFormat.writeCsv]].
   *
   * @param column
-  *   The 0-based index of the cell.
+  *   The 0-based index of the cell; 0 if the whole record is the cause.
   * @param field
   *   The name of the field being encoded, if the failure occurred in a derived [[ox.flow.csv.codec.RowEncoder]].
   */

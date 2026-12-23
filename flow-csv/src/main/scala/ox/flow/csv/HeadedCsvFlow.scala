@@ -16,20 +16,15 @@ object HeadedCsvFlow:
 
   extension [H, D](flow: HeadedCsvFlow[H, D])
     /** Runs the flow, passing the header and the rows to `f`. Returns `None` if the input is empty, so that there's no header. */
-    def runWithHeader[U](f: (H, Flow[D]) => U): Option[U] =
-      var result: Option[U] = None
-      flow.runForeach((header, rows) => result = Some(f(header, rows)))
-      result
-
-    def transform[H2, D2](f: (H, Flow[D]) => (H2, Flow[D2])): HeadedCsvFlow[H2, D2] = flow.map(f.tupled)
+    def runWithHeader[U](f: (H, Flow[D]) => U): Option[U] = flow.map(f.tupled).runLastOption()
 
     def mapRows[D2](f: D => D2): HeadedCsvFlow[H, D2] = flow.map((header, rows) => (header, rows.map(f)))
 
     def mapHeader[H2](f: H => H2): HeadedCsvFlow[H2, D] = flow.map((header, rows) => (f(header), rows))
 
     /** The rows, without the header. */
-    def dropHeader: Flow[D] = Flow.usingEmit(emit => flow.runForeach((_, rows) => rows.runToEmit(emit)))
+    def dropHeader: Flow[D] = flow.flatMap((_, rows) => rows)
 
-    def toFlow: Flow[(H, Flow[D])] = flow
+    private[csv] def toFlow: Flow[(H, Flow[D])] = flow
   end extension
 end HeadedCsvFlow

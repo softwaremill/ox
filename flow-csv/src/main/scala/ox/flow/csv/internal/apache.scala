@@ -47,17 +47,23 @@ private[csv] object apache:
           finally unavailable.set(true)
         end if
 
-  /** Writes a record, including the record separator. */
+  /** Writes a record, including the record separator. Fails if it would be read back as something else. */
   def write(format: CSVFormat, row: RawRow[String | NullT]): String =
     // in this mode, strings are quoted and nulls aren't, so they can be told apart
     val quotesStringsOnly = format.getQuoteCharacter != null && format.getQuoteMode == QuoteMode.ALL_NON_NULL
+    def asRead(s: String) = if format.getTrim then s.trim else s
     val cells = Array.tabulate[AnyRef](row.size): i =>
       row.cells(i) match
-        case NullT                                                        => null
-        case s: String if s == format.getNullString && !quotesStringsOnly =>
+        case NullT                                                                => null
+        case s: String if asRead(s) == format.getNullString && !quotesStringsOnly =>
           throw CsvEncodeException(s"Cannot write column $i: the cell equals the null string, so it would be read back as null", i, None)
         case s: String => s
-    format.format(cells*) + format.getRecordSeparator
+    val text = format.format(cells*)
+    if format.isCommentMarkerSet && text.startsWith(format.getCommentMarker.toString) then
+      throw CsvEncodeException("Cannot write the record: it would be skipped as a comment when read back", 0, None)
+    if text.isEmpty && format.getIgnoreEmptyLines then
+      throw CsvEncodeException("Cannot write the record: it would be skipped as an empty line when read back", 0, None)
+    text + format.getRecordSeparator
   end write
 
   private def withRecords(format: CSVFormat, data: Flow[String])(body: Iterator[CSVRecord] => Unit)(using BufferCapacity): Unit =

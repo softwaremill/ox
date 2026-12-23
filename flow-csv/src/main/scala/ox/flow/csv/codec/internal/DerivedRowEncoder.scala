@@ -2,10 +2,9 @@ package ox.flow.csv.codec.internal
 
 import ox.flow.csv.CsvEncodeException
 import ox.flow.csv.codec.{Encoder, NullT, RawRow, RowEncoder}
-import ox.flow.csv.internal.macros
 
 import scala.annotation.publicInBinary
-import scala.compiletime.erasedValue
+import scala.compiletime.{constValueTuple, erasedValue, summonInline}
 import scala.deriving.Mirror
 import scala.reflect.ClassTag
 import scala.util.control.NonFatal
@@ -36,13 +35,16 @@ private[csv] object DerivedRowEncoder:
   end Impl
 
   inline def derive[T, Cell >: String <: String | NullT](using m: Mirror.ProductOf[T], ct: ClassTag[Cell]): RowEncoder[T, RawRow[Cell]] =
-    create[T, Cell](macros.fieldLabels[T], encoders[m.MirroredElemTypes, Cell])
+    create[T, Cell](fieldLabels[T], encoders[m.MirroredElemTypes, Cell])
+
+  private[csv] inline def fieldLabels[T](using m: Mirror.ProductOf[T]): IArray[String] =
+    IArray.from(constValueTuple[m.MirroredElemLabels].toList.asInstanceOf[List[String]])
 
   private[csv] inline def encoders[Fields <: Tuple, Cell]: List[Encoder[Any, Cell]] =
     inline erasedValue[Fields] match
       case _: EmptyTuple => Nil
       case _: (h *: t)   =>
-        val encoder = macros.summonEncoder[h, Cell]
+        val encoder = summonInline[Encoder[h, Cell]]
         val widened: Encoder[Any, Cell] = value => encoder.encode(value.asInstanceOf[h])
         widened :: encoders[t, Cell]
 end DerivedRowEncoder

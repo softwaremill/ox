@@ -20,12 +20,6 @@ class CsvParseTest extends AnyFlatSpec with Matchers:
     val text = "\"a,b\",\"say \"\"hi\"\"\",\"line1\nline2\"\n"
     CsvFormat.Default.parseCsv(Flow.fromValues(text)).runToList() shouldBe List(row("a,b", "say \"hi\"", "line1\nline2"))
 
-  it should "parse lines without terminators" in:
-    CsvFormat.Default.parseCsvLines(Flow.fromValues("a,b", "1,2")).runToList() shouldBe List(row("a", "b"), row("1", "2"))
-
-  it should "parse a quoted cell spanning lines, when given lines" in:
-    CsvFormat.Default.parseCsvLines(Flow.fromValues("\"x", "y\",z")).runToList() shouldBe List(row("x\ny", "z"))
-
   it should "return no records for empty input" in:
     CsvFormat.Default.parseCsv(Flow.empty[String]).runToList() shouldBe Nil
     CsvFormat.Default.parseCsv(Flow.fromValues("")).runToList() shouldBe Nil

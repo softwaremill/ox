@@ -1,14 +1,21 @@
 package ox.flow.csv.codec
 
+import scala.annotation.implicitNotFound
+
 /** Encodes a value into a single cell.
   *
   * `Cell` is `String` for formats without a null string, and `String | NullT` for formats which define one. Hence values which might be
   * absent, such as `Option`s, can only be written using the latter.
   */
+@implicitNotFound(
+  "No Encoder[${T}, ${Cell}] available. An Option needs an Encoder for its element, and can only be written using a format with a null " +
+    "string, where Cell is String | NullT."
+)
 trait Encoder[-T, +Cell]:
   def encode(value: T): Cell
 
   def contramap[U](f: U => T): Encoder[U, Cell] = value => encode(f(value))
+end Encoder
 
 object Encoder:
   given Encoder[String, String] = identity(_)

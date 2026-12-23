@@ -40,9 +40,6 @@ trait HeaderDecoder[Row, +T]:
   def forHeader(header: Row): RowDecoder[Row, T]
 
 object HeaderDecoder:
-  /** Ignores the header, decoding by position. */
-  def positional[Row, T](decoder: RowDecoder[Row, T]): HeaderDecoder[Row, T] = _ => decoder
-
   inline given plain: [T] => (m: Mirror.ProductOf[T]) => HeaderDecoder[RawRow.Plain, T] =
     internal.DerivedRowDecoder.derive[T](nullable = false).byHeader
 

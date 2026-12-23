@@ -33,8 +33,8 @@ Flow
 ```
 
 The text is parsed lazily, as the flow is run: a record is decoded as soon as it's complete, so files larger than the
-memory can be processed. Use `decodeCsvLines` if the text is already split into lines without the line terminators,
-e.g. by `linesUtf8`. A quoted cell might still span multiple lines.
+memory can be processed. The line terminators must be part of the text, so use `decodeStringUtf8` rather than `linesUtf8`,
+which removes them.
 
 There are two ways to decode records:
 
@@ -43,6 +43,9 @@ There are two ways to decode records:
 * `format.firstLineAsHeader.decodeHeaderAware[T]` reads the first record as the header, and decodes the remaining ones by
   the column names: each field is read from the column with the same name. The order of the columns doesn't matter, and
   columns which don't correspond to any field are ignored. If a name is repeated, the first such column is used.
+
+Both derive the decoder for a case class: `decodeNoHeader` needs a `RowDecoder`, and `decodeHeaderAware` a
+`HeaderDecoder`. These in turn need a `Decoder` for the type of each field (see [custom codecs](#custom-codecs)).
 
 To skip a first record which isn't needed (e.g. a header when decoding by position), use `format.dropFirstLine`.
 
@@ -90,19 +93,21 @@ import ox.flow.csv.*
 val columnsAndCount: Option[(List[String], Int)] =
   CsvFormat.Default.firstLineAsHeader
     .parseCsv(Flow.fromValues("name,age\nalice,30\n"))
-    .runWithHeader((header, rows) => (header.cells.toList, rows.runToList().size))
+    .runWithHeader((header, rows) => (header.cells.toList, rows.runFold(0)((count, _) => count + 1)))
 ```
 
 The records are read from the same parser as the header, so the flow passed to that function can be run only once, and
 only within that function. Otherwise, it fails with an `IllegalStateException`. Decoded values can be combined with the
-header in the same way, using `decodeHeaderAware[T].keepInputHeader`.
+header in the same way, using `decodeHeaderAware[T].keepInputHeader`. That header describes the columns of the input: to
+encode the values again, replace it using `.dropHeader.withCsvFieldHeader`, as they are written in the order of the fields.
 
 ## Null cells
 
 Some formats, such as `MySql` or `PostgreSqlCsv`, define a null string (`\N` or an empty unquoted cell). A cell which
 matches it is parsed as `NullT`, rather than as a `String`. Hence the records of these formats are of type
 `RawRow[String | NullT]` (`RawRow.Nullable`), and those of other formats are of type `RawRow[String]` (`RawRow.Plain`).
-A null string can be set using `withNullString`, or removed using `withoutNullString`.
+A null string can be set using `withNullString`, or removed using `withoutNullString`. `NullT` is used instead of `null`,
+so that the compiler checks that null cells are handled, also in projects which don't use `-Yexplicit-nulls`.
 
 When decoding a format with a null string, the value of each field whose cell is null is provided by a `NullFallback`.
 For `Option`s, it's `None`. For other types, it must be provided explicitly; otherwise, decoding doesn't compile:
@@ -122,6 +127,23 @@ val items = Flow.fromValues("pen\t\\N\n").decodeCsv(CsvFormat.MySql.decodeNoHead
 
 Fallbacks for basic types (empty strings, zeros and `false`) can be imported using
 `import ox.flow.csv.codec.default.nullFallback.given`.
+
+Formats without a null string, such as `Default`, read an empty cell as an empty string. This is a valid `Option[String]`,
+but not an `Option[Int]`, so decoding the record fails. To read empty cells as `None`, either treat all of them as nulls
+using `withNullString("")`, or provide a decoder for the given type:
+
+```scala mdoc:compile-only
+import ox.flow.Flow
+import ox.flow.csv.*
+import ox.flow.csv.codec.Decoder
+
+case class Measurement(name: String, value: Option[Int])
+
+given Decoder[Option[Int]] = cell => if cell.isEmpty then None else Some(cell.toInt)
+
+val measurements = Flow.fromValues("a,1\nb,\n").decodeCsv(CsvFormat.Default.decodeNoHeader[Measurement]).runToList()
+// List(Measurement(a, Some(1)), Measurement(b, None))
+```
 
 ## Missing cells
 
@@ -160,7 +182,8 @@ in scope, the last records preceding such a failure might not be emitted.
 ## Encoding
 
 `encodeCsv` writes values as CSV text, one string per record. To write a header first, use `withCsvFieldHeader` (the
-names of the fields) or `withCsvHeader(...)`, and a format with `firstLineAsHeader`:
+names of the fields) or `withCsvHeader(...)`, and a format with `firstLineAsHeader`. The `RowEncoder` which `encodeCsv`
+needs is derived for case classes, using an `Encoder` for the type of each field:
 
 ```scala mdoc:compile-only
 import ox.flow.Flow
@@ -180,7 +203,8 @@ string, so values with `Option` fields can only be written in formats which defi
 `format.writeCsv`.
 
 A string which equals the null string (e.g. `\N` in the `MySql` format) fails the flow with a `CsvEncodeException`, as it
-would be read back as a null. Formats which trim cells, such as `Oracle`, don't preserve leading and trailing whitespace.
+would be read back as a null. So does a record which would be skipped when read back, as an empty line or a comment.
+Formats which trim cells, such as `Oracle`, don't preserve leading and trailing whitespace.
 
 ## Custom codecs
 
