@@ -59,6 +59,7 @@ In addition to this documentation, ScalaDocs can be browsed at [https://javadoc.
    streaming/flows
    streaming/io
    streaming/json
+   streaming/csv
    streaming/channels
    streaming/transforming-channels
    streaming/selecting-from-channels
