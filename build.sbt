@@ -73,7 +73,7 @@ lazy val core = (projectMatrix in file("core"))
         // the Native port in core/src/main/scalanative/ox/channels/jox is based on jox commit 45f6a92 (1.1.2); when bumping, port the
         // jox changes since then, see that directory's README
         "com.softwaremill.jox" % "channels" % "1.1.2",
-        "org.apache.pekko" %% "pekko-stream" % "2.0.0" % Test,
+        "org.apache.pekko" %% "pekko-stream" % "2.1.0" % Test,
         "org.reactivestreams" % "reactive-streams-tck-flow" % "1.0.4" % Test
       )
     )
@@ -118,7 +118,7 @@ lazy val kafka: Project = (project in file("kafka"))
       logback % Test,
       "io.github.embeddedkafka" %% "embedded-kafka" % "4.4.0" % Test,
       "org.apache.pekko" %% "pekko-connectors-kafka" % "2.0.0" % Test,
-      "org.apache.pekko" %% "pekko-stream" % "2.0.0" % Test,
+      "org.apache.pekko" %% "pekko-stream" % "2.1.0" % Test,
       scalaTest
     )
   )
