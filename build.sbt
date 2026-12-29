@@ -41,6 +41,7 @@ val logback = "ch.qos.logback" % "logback-classic" % "1.6.10"
 val jsoniterVersion = "2.45.0"
 val jsoniterCore = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % jsoniterVersion
 val jsoniterMacros = "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % jsoniterVersion
+val commonsCsv = "org.apache.commons" % "commons-csv" % "1.14.1"
 
 // used during CI to verify that the documentation compiles
 val compileDocumentation: TaskKey[Unit] = taskKey[Unit]("Compiles documentation throwing away its output")
@@ -155,6 +156,23 @@ lazy val flowJson: Project = (project in file("flow-json"))
   )
   .dependsOn(core.jvm(scala3))
 
+lazy val flowCsv: Project = (project in file("flow-csv"))
+  .settings(
+    name := "flow-csv",
+    libraryDependencies ++= Seq(commonsCsv, scalaTest)
+  )
+  .dependsOn(core.jvm(scala3))
+
+// the codecs are expanded inline in the user's code, so they are also compiled under explicit nulls
+lazy val flowCsvExplicitNullsTests: Project = (project in file("flow-csv-explicit-nulls-tests"))
+  .settings(
+    name := "flow-csv-explicit-nulls-tests",
+    scalacOptions += "-Yexplicit-nulls",
+    publishArtifact := false,
+    libraryDependencies += scalaTest
+  )
+  .dependsOn(flowCsv)
+
 lazy val cron: Project = (project in file("cron"))
   .settings(
     name := "cron",
@@ -213,6 +231,7 @@ lazy val documentation: Project = (project in file("generated-doc")) // importan
     mdcLogback,
     flowReactiveStreams,
     flowJson,
+    flowCsv,
     cron,
     otelContext,
     otelTracing
